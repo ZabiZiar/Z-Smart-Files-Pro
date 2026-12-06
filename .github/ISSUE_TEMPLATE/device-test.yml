@@ -1,0 +1,27 @@
+name: Share an Android test result
+description: Record what worked and what needs attention on a real device.
+title: "[Device test] "
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: App version, device and Android version
+    validations:
+      required: true
+  - type: checkboxes
+    id: areas
+    attributes:
+      label: Areas covered
+      options:
+        - label: Internal shared storage
+        - label: Removable SD card
+        - label: Folder picker or All files access
+        - label: File catalog or duplicate review
+        - label: Pashto or Dari RTL
+  - type: textarea
+    id: results
+    attributes:
+      label: Test steps and results
+      description: Use disposable sample files and remove personal details from any attachments.
+    validations:
+      required: true
