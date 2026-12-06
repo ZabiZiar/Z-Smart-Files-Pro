@@ -1,27 +1,52 @@
-# Z Smart Files Pro
+<p align="center">
+  <img src="docs/media/project-banner.svg" alt="Z Smart Files Pro — Android file manager" width="900">
+</p>
 
-**Your Digital World, Organized.**
+<h1 align="center">Z Smart Files Pro</h1>
 
-Z Smart Files Pro is an offline-first Android file manager for shared files on internal storage and mounted SD cards. On first launch, use Android’s All files access or choose individual folders with the system picker. The interface supports English, Pashto and Dari, with right-to-left layouts for Pashto and Dari.
+<p align="center"><strong>Find, organize, and review the files on your Android device.</strong></p>
 
-## Build and install
+<p align="center">Android 8.0+ · Offline · English / پښتو / دری · 0.2.1 Preview</p>
 
-Open a successful **Android CI** run under **Actions**, then download and extract **Z-Smart-Files-Pro-debug**. Open `app-debug.apk` on your Android 8.0+ device. If Android asks, allow installs from the app you used to open the APK. The CI download on the private repository requires a GitHub account with access.
+<p align="center">
+  <a href="https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions">Try a preview build</a> ·
+  <a href="docs/USER_GUIDE.md">User guide</a> ·
+  <a href="docs/USER_GUIDE.ps.md">د کارولو پښتو لارښود</a> ·
+  <a href="#contribute">Contribute</a>
+</p>
 
-Version 0.2 adds an automatic catalog, an exact duplicate review, photo/video viewers, an in-app audio queue, and expanded settings.
+## What you can do
 
-For development, use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0.
+| Browse | Find and organize | Review storage |
+| --- | --- | --- |
+| Open shared internal storage or a mounted SD card. Use the Android folder picker to grant access to selected folders. | Browse categories, search indexed files, and review suggestions before moving files. | Review exact duplicates on demand, see storage use by category, and restore supported files from Trash. |
+| Preview photos and videos and play local audio in the app. | Keep a local catalog between launches. Version 0.2.1 refreshes indexed metadata and inventories newly granted roots. | Switch between English, Pashto and Dari. Pashto and Dari use right-to-left layouts. |
+
+## Try the Android preview
+
+1. Open [Android CI](https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions) and select a successful run.
+2. Sign in to GitHub if prompted, then download `Z-Smart-Files-Pro-debug` if the run still has its artifact.
+3. Extract the ZIP and open `app-debug.apk` on Android 8.0 or later. Follow the device prompts for installation and folder access.
+
+The CI build is a debug preview. See the [project status](PROJECT_STATUS.md) for release and physical-device testing progress.
+
+## Contribute
+
+| I want to… | Start here |
+| --- | --- |
+| Report a bug | [Open the bug report form](https://github.com/ZabiZiar/Z-Smart-Files-Pro/issues/new?template=bug-report.yml) |
+| Suggest a feature | [Open the feature request form](https://github.com/ZabiZiar/Z-Smart-Files-Pro/issues/new?template=feature-request.yml) |
+| Test Android, SD cards, or RTL layouts | [Open the device test form](https://github.com/ZabiZiar/Z-Smart-Files-Pro/issues/new?template=device-test.yml) and use the [testing guide](docs/TESTING.md) |
+| Improve Pashto, Dari, or English | [Read the translation guidance](CONTRIBUTING.md#translate) |
+| Send a code or documentation change | [Read the contribution guide](CONTRIBUTING.md) |
+| Report a security or privacy problem privately | [Read the security policy](SECURITY.md) |
+
+## Build from source
+
+Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0.
 
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-## Start using the app
-
-1. On first launch, open **All files access**, enable the Android permission, and return to the app. Individual folders are also available through **Files**.
-2. Browse the automatically indexed categories or use **Smart tools → Scan granted folders** to refresh. Enable text indexing to include supported documents.
-3. Review file suggestions and choose a destination in **Files** before confirming a move.
-4. To recover files moved to Trash, open **Menu → Trash**. Store a backup outside the app before uninstalling it.
-
-See the [user guide](docs/USER_GUIDE.md), [project status](PROJECT_STATUS.md), [architecture](docs/ARCHITECTURE.md), [upstream research](docs/RESEARCH.md), [security](docs/SECURITY.md), [privacy](docs/PRIVACY.md), [testing](docs/TESTING.md) and [release instructions](docs/RELEASE.md).
-[د کارولو پښتو لارښود](docs/USER_GUIDE.ps.md)
+[Architecture](docs/ARCHITECTURE.md) · [Privacy](docs/PRIVACY.md) · [File safety](docs/SECURITY.md) · [Release instructions](docs/RELEASE.md) · [Upstream research](docs/RESEARCH.md) · [Apache 2.0](LICENSE)
