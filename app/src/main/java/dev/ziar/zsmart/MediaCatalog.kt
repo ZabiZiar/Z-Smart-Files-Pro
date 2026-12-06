@@ -25,9 +25,9 @@ internal class MediaCatalog(private val context: Context, private val storage: S
             val columns = arrayOf(MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.MIME_TYPE,
                 MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
             val uri = MediaStore.Files.getContentUri(volume)
-            val rows = context.contentResolver.query(uri, columns, "${MediaStore.MediaColumns.MIME_TYPE} IS NOT NULL", null, null)
+            val rows: List<CatalogEntry> = context.contentResolver.query(uri, columns, "${MediaStore.MediaColumns.MIME_TYPE} IS NOT NULL", null, null)
                 ?.use { cursor ->
-                    buildList {
+                    buildList<CatalogEntry> {
                         while (cursor.moveToNext()) {
                             job.ensureActive()
                             val path = cursor.getString(0) ?: continue
@@ -35,7 +35,7 @@ internal class MediaCatalog(private val context: Context, private val storage: S
                             val root = direct.firstOrNull { path.startsWith(it.uri.pathSegments.single() + "/") } ?: continue
                             val parsed = File(path)
                             val media = storage.catalogMedia(root, parsed, cursor.getString(1) ?: continue,
-                                if (cursor.isNull(2)) -1 else cursor.getLong(2), cursor.getLong(3) * 1000)
+                                if (cursor.isNull(2)) -1L else cursor.getLong(2), cursor.getLong(3) * 1000)
                             if (media != null) add(CatalogEntry(media, root.name + "/" + path.removePrefix(root.uri.pathSegments.single() + "/")))
                         }
                     }

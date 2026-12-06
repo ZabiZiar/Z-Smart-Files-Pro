@@ -53,6 +53,10 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -104,6 +108,7 @@ private fun SmartFiles(activity: ComponentActivity, storage: SafStorage, data: L
     var catalogRevision by remember { mutableIntStateOf(0) }
     var manualCatalog by remember { mutableStateOf(false) }
     var catalogBusy by remember { mutableStateOf(false) }
+    var manualScanJob by remember { mutableStateOf<Job?>(null) }
     var catalogProgress by remember { mutableIntStateOf(0) }
     var duplicateWork by remember { mutableStateOf<Job?>(null) }
     val finding = duplicateWork != null
@@ -356,10 +361,24 @@ private fun SmartFiles(activity: ComponentActivity, storage: SafStorage, data: L
                 }
                 if (selected.isNotEmpty()) {
                     attempted.addAll(selected.map { it.root.toString() })
-                    val report = withContext(Dispatchers.IO) {
-                        data.scan(selected, deep) { count -> if (requested) scope.launch { catalogProgress = count } }
+                    if (requested) {
+                        scanStatus = supervisorScope {
+                            val task = async(Dispatchers.IO) {
+                                data.scan(selected, deep) { count -> scope.launch { catalogProgress = count } }
+                            }
+                            manualScanJob = task
+                            try {
+                                task.await()
+                            } catch (_: CancellationException) {
+                                currentCoroutineContext().ensureActive()
+                                null
+                            } finally {
+                                manualScanJob = null
+                            }
+                        }
+                    } else withContext(Dispatchers.IO) {
+                        data.scan(selected, false) {}
                     }
-                    if (requested) scanStatus = report
                     catalogRevision++
                 }
                 var directoryChanged = false
@@ -852,6 +871,9 @@ private fun SmartFiles(activity: ComponentActivity, storage: SafStorage, data: L
                                             if (catalogBusy) {
                                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                                                 Text(t(Label.ScanProgress).format(catalogProgress))
+                                                if (manualScanJob != null) TextButton(onClick = { manualScanJob?.cancel() }) {
+                                                    Text(t(Label.Cancel))
+                                                }
                                             }
                                             scanStatus?.takeUnless { catalogBusy }?.let {
                                                 Text(t(Label.ScanProgress).format(it.files))
