@@ -203,7 +203,7 @@ internal fun BatchBar(count: Int, clear: () -> Unit, copy: (Boolean) -> Unit, tr
 }
 
 @Composable
-internal fun DriveCard(drive: Drive, rows: List<Indexed>, open: () -> Unit, edit: () -> Unit, remove: () -> Unit) {
+internal fun DriveCard(drive: Drive, usage: Long?, open: () -> Unit, edit: () -> Unit, remove: () -> Unit) {
     val context = LocalContext.current
     Card {
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -216,7 +216,7 @@ internal fun DriveCard(drive: Drive, rows: List<Indexed>, open: () -> Unit, edit
                 Text(drive.name, style = MaterialTheme.typography.titleMedium)
                 Text(if (drive.mapping.isNotEmpty()) l(Label.Mapped) else l(Label.Logical) + " · " + drive.category,
                     style = MaterialTheme.typography.bodySmall)
-                if (rows.isNotEmpty()) Text(bytes(context, rows.sumOf { it.entry.bytes.coerceAtLeast(0) }),
+                if (usage != null) Text(bytes(context, usage),
                     style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = open) { Text(l(Label.Open)) }
@@ -238,11 +238,12 @@ internal fun IndexedSearch(data: LibraryData, roots: List<Entry>, revision: Int,
     var category by remember { mutableStateOf("") }
     var root by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(data.recentSearches()) }
-    val matches by produceState(emptyList<Indexed>(), query, extension, min, days, category, root, revision) {
+    var matches by remember { mutableStateOf(emptyList<Indexed>()) }
+    LaunchedEffect(query, extension, min, days, category, root, revision) {
         delay(180)
         val threshold = min.toLongOrNull()?.coerceIn(0, 10_000_000)?.times(1024 * 1024) ?: 0L
         val after = days.toLongOrNull()?.coerceIn(1, 50_000)?.let { System.currentTimeMillis() - it * 86_400_000L } ?: 0L
-        value = withContext(Dispatchers.IO) {
+        matches = withContext(Dispatchers.IO) {
             runCatching { data.search(query, SearchFilter(category.trim(), extension.trim(), threshold, root, after), limit = 70) }.getOrDefault(emptyList())
         }
     }
@@ -313,8 +314,9 @@ internal fun LazyListScope.analysis(index: List<Indexed>, volumes: List<Volume>,
     indexedRows(index.filter { it.entry.folder }.sortedByDescending { folders[it.entry.uri.toString()] ?: 0 }.take(15), open)
     item {
         val context = LocalContext.current
-        val history by produceState(emptyList<Pair<Long, Long>>(), revision) {
-            value = withContext(Dispatchers.IO) { data.history() }
+        var history by remember { mutableStateOf(emptyList<Pair<Long, Long>>()) }
+        LaunchedEffect(revision) {
+            history = withContext(Dispatchers.IO) { data.history() }
         }
         Heading(l(Label.History))
         history.forEach { (date, size) ->
@@ -373,8 +375,9 @@ internal fun LazyListScope.cleaner(index: List<Indexed>, open: (Indexed) -> Unit
 @Composable
 internal fun TrashList(data: LibraryData, revision: Int, onRestore: (TrashRecord) -> Unit, onAlternate: (TrashRecord) -> Unit,
     onDiscard: (TrashRecord) -> Unit) {
-    val records by produceState(emptyList<TrashRecord>(), revision) {
-        value = withContext(Dispatchers.IO) { data.trash() }
+    var records by remember { mutableStateOf(emptyList<TrashRecord>()) }
+    LaunchedEffect(revision) {
+        records = withContext(Dispatchers.IO) { data.trash() }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(l(Label.TrashNote))

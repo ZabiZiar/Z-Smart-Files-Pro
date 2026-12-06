@@ -2,28 +2,21 @@ package dev.ziar.zsmart
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.provider.DocumentsContract.Document as Column
-import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
@@ -35,14 +28,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
@@ -118,21 +109,28 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
     var zipToExtract by remember { mutableStateOf<Pair<Entry, String>?>(null) }
     var trashToRestore by remember { mutableStateOf<TrashRecord?>(null) }
 
-    val roots by produceState(emptyList<Entry>(), revision) {
-        value = withContext(Dispatchers.IO) { storage.roots() }
+    var roots by remember { mutableStateOf(emptyList<Entry>()) }
+    var volumes by remember { mutableStateOf(emptyList<Volume>()) }
+    var index by remember { mutableStateOf(emptyList<Indexed>()) }
+    var rows by remember(directory) { mutableStateOf(emptyList<Entry>()) }
+    LaunchedEffect(revision) {
+        val snapshot = withContext(Dispatchers.IO) {
+            val granted = storage.roots()
+            val capacity = runCatching { storage.volumes() }.getOrDefault(emptyList())
+            val dataRows = runCatching { data.all() }.getOrDefault(emptyList())
+            Triple(granted, capacity, dataRows)
+        }
+        roots = snapshot.first
+        volumes = snapshot.second
+        index = snapshot.third
     }
-    val volumes by produceState(emptyList<Volume>(), revision) {
-        value = withContext(Dispatchers.IO) { runCatching { storage.volumes() }.getOrDefault(emptyList()) }
-    }
-    val index by produceState(emptyList<Indexed>(), revision) {
-        value = withContext(Dispatchers.IO) { runCatching { data.all() }.getOrDefault(emptyList()) }
-    }
-    val rows by produceState(emptyList<Entry>(), directory, revision) {
-        value = emptyList()
-        if (directory != null) {
-            value = withContext(Dispatchers.IO) { runCatching { storage.children(directory) }.getOrDefault(emptyList()) }
+    LaunchedEffect(directory, revision) {
+        val current = directory
+        rows = if (current == null) emptyList() else withContext(Dispatchers.IO) {
+            runCatching { storage.children(current) }.getOrDefault(emptyList())
         }
     }
+    val folderSizes = remember(index) { indexedFolderSizes(index) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(notice) {
         if (notice.isNotEmpty()) {
@@ -234,7 +232,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
         prompt = Prompt(t(label), fields = listOf(t(Label.Name) to initial)) { value -> runTask { action(value[0]) } }
     }
 
-    val canGoBack = panel != null || section != Section.Home || tabs[tabIndex].path.isNotEmpty()
+    val canGoBack = panel != null || section != Section.Home
     fun goBack() {
         when {
             panel != null -> panel = null
@@ -385,8 +383,10 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                         if (drive.mapping.isEmpty()) !it.entry.folder && it.match.category == drive.category
                                         else it.entry.parent?.toString() == drive.mapping
                                     }
+                                    val usage = if (drive.mapping.isEmpty()) content.sumOf { it.entry.bytes.coerceAtLeast(0) }
+                                        else folderSizes[drive.mapping]
                                     item {
-                                        DriveCard(drive, content, open = {
+                                        DriveCard(drive, usage, open = {
                                             val mapped = (roots + index.map(Indexed::entry)).firstOrNull { it.uri.toString() == drive.mapping }
                                             if (mapped != null) jump(mapped)
                                             else results(drive.name, content.take(250))
@@ -606,7 +606,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                 val mappedFolder = matchingDrive?.mapping?.takeIf { it.isNotEmpty() }?.let { mapping ->
                     (roots + index.map(Indexed::entry)).firstOrNull { it.folder && it.uri.toString() == mapping }
                 }
-                ItemDialog(row.entry, row.path, row.match, target, indexedFolderSizes(index)[row.entry.uri.toString()],
+                ItemDialog(row.entry, row.path, row.match, target, folderSizes[row.entry.uri.toString()],
                     dismiss = { detail = null }, actions = buildList {
                         if (!row.entry.folder) {
                             add(Label.Open to { detail = null; openFile(row.entry) })
@@ -646,7 +646,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                     })
             }
             active?.let { entry ->
-                ItemDialog(entry, null, null, "", indexedFolderSizes(index)[entry.uri.toString()],
+                ItemDialog(entry, null, null, "", folderSizes[entry.uri.toString()],
                     dismiss = { active = null }, actions = buildList {
                         if (!entry.folder) {
                             add(Label.Open to { active = null; openFile(entry) })

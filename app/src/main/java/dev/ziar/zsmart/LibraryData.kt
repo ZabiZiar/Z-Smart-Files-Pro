@@ -29,6 +29,10 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
     private val prefs = context.getSharedPreferences("library", Context.MODE_PRIVATE)
     private val bin = File(context.noBackupFilesDir, "trash")
 
+    init {
+        setWriteAheadLoggingEnabled(true)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE files (id TEXT PRIMARY KEY, root TEXT NOT NULL, uri TEXT NOT NULL, parent TEXT, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, flags INTEGER NOT NULL, path TEXT NOT NULL, category TEXT NOT NULL, score INTEGER NOT NULL, reason TEXT NOT NULL, empty INTEGER NOT NULL, ext TEXT NOT NULL)")
         db.execSQL("CREATE VIRTUAL TABLE words USING fts4(id, text, tokenize=unicode61)")

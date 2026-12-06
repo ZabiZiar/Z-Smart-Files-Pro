@@ -26,3 +26,9 @@ The official private repository `ZabiZiar/Z-Smart-Files-Pro` was empty before in
 ## Known limits
 
 Android grants depend on the document provider. Interrupted writes can leave a partial file in a provider that cannot delete or rename it. Rescan after mutations to refresh the derived index. Storage history refers to accessible indexed files and excludes scans with unreadable items. No digital storage partitions are changed.
+
+## Observed verification
+
+- Local Gradle debug assembly, seven JVM tests and Android Lint passed. Android apksigner verified the debug signature.
+- CI run 1 failed while a setup action attempted to install the discontinued Android SDK `tools` package. The workflow now uses the runner's installed SDK command-line tools.
+- No production signing credentials are configured in this work session.

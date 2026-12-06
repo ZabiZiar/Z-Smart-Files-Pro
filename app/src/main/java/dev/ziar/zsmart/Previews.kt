@@ -133,8 +133,9 @@ private suspend fun preview(cache: File, storage: SafStorage, entry: Entry): Pre
 
 @Composable
 internal fun FilePreview(storage: SafStorage, entry: Entry, cache: File, dismiss: () -> Unit, chooseZipItem: (String) -> Unit) {
-    val content by produceState<PreviewContent?>(null, entry.uri) {
-        value = withContext(Dispatchers.IO) {
+    var content by remember(entry.uri) { mutableStateOf<PreviewContent?>(null) }
+    LaunchedEffect(entry.uri) {
+        content = withContext(Dispatchers.IO) {
             try {
                 preview(cache, storage, entry)
             } catch (cancel: CancellationException) {
