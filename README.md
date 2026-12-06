@@ -22,3 +22,4 @@ For development, use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0.
 4. To recover files moved to Trash, open **Menu → Trash**. Store a backup outside the app before uninstalling it.
 
 See the [user guide](docs/USER_GUIDE.md), [project status](PROJECT_STATUS.md), [architecture](docs/ARCHITECTURE.md), [upstream research](docs/RESEARCH.md), [security](docs/SECURITY.md), [privacy](docs/PRIVACY.md), [testing](docs/TESTING.md) and [release instructions](docs/RELEASE.md).
+[د کارولو پښتو لارښود](docs/USER_GUIDE.ps.md)

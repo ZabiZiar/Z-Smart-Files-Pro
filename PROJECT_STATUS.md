@@ -32,3 +32,5 @@ Android grants depend on the document provider. Interrupted writes can leave a p
 - Local Gradle debug assembly, seven JVM tests and Android Lint passed. Android apksigner verified the debug signature.
 - CI run 1 failed while a setup action attempted to install the discontinued Android SDK `tools` package. The workflow now uses the runner's installed SDK command-line tools.
 - No production signing credentials are configured in this work session.
+- GitHub Actions [run 3](https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions/runs/47682142602) passed dependency resolution, JVM tests, lint, assembly and APK signature verification. The [debug APK artifact](https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions/runs/47682142602/artifacts/16001331991) was published for commit `d24acad`.
+- The Android 14 emulator lacked hardware acceleration. The software emulator started but no completed application smoke test or screenshots were available when these results were recorded. Galaxy A13 and removable SD card verification are pending.
