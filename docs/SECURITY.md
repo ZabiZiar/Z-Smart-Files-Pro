@@ -6,4 +6,6 @@ Copy and Trash compare SHA-256 digests before source removal. A move also rechec
 
 Trash only accepts files. Permanent deletion and empty-folder cleanup require confirmation. The app explicitly delegates document/media opening or sharing to a user-selected external app with temporary read access.
 
+ZIP extraction validates member paths, refuses ambiguous entries, writes a single chosen file by its validated leaf name, and enforces compressed and expanded size limits.
+
 The optional content index and Trash payloads use app-private storage and are excluded from app backup. They are not an encrypted vault. Report security problems privately to the repository owner.

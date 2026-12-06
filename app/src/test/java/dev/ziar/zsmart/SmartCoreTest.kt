@@ -41,6 +41,12 @@ class SmartCoreTest {
         assertFalse(expected.contentEquals(digest("changed".byteInputStream())))
     }
 
+    @Test fun archiveMembersRejectUnsafePaths() {
+        assertEquals(listOf("notes", "پښتو.txt"), safeArchiveSegments("notes/پښتو.txt"))
+        listOf("../file", "/file", "C:/file", "dir/../file", "dir\\file", "dir//file", "dir/ file")
+            .forEach { invalid -> assertThrows(InvalidName::class.java) { safeArchiveSegments(invalid) } }
+    }
+
     @Test fun extractsBoundedOfficeTextAndPlainText() {
         val zip = ByteArrayOutputStream()
         ZipOutputStream(zip).use { out ->

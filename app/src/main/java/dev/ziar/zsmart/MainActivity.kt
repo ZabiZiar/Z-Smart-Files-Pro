@@ -114,6 +114,8 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
     var grid by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(Label.Name) }
     var quickFilter by remember { mutableStateOf("") }
+    var previewEntry by remember { mutableStateOf<Entry?>(null) }
+    var zipToExtract by remember { mutableStateOf<Pair<Entry, String>?>(null) }
     var trashToRestore by remember { mutableStateOf<TrashRecord?>(null) }
 
     val roots by produceState(emptyList<Entry>(), revision) {
@@ -215,15 +217,15 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
             else runTask { data.saveRules(data.rules() + Rule(category, keyword)) }
         }
     }
-    fun editDrive(drive: Drive? = null) {
+    fun editDrive(drive: Drive? = null, mapOpenFolder: Boolean = false) {
         prompt = Prompt(if (drive == null) t(Label.NewDrive) else t(Label.EditDrive),
             fields = listOf(t(Label.Name) to (drive?.name ?: ""), t(Label.Category) to (drive?.category ?: ""))) { values ->
             val name = values[0].trim()
             val category = values[1].trim()
-            if (name.isBlank() || (category.isBlank() && directory == null && drive?.mapping.isNullOrBlank())) {
+            val mapping = if (mapOpenFolder) directory?.uri?.toString().orEmpty() else drive?.mapping.orEmpty()
+            if (name.isBlank() || (category.isBlank() && mapping.isBlank())) {
                 notice = t(Label.Invalid)
             } else {
-                val mapping = if (category.isNotBlank()) "" else directory?.uri?.toString() ?: drive?.mapping.orEmpty()
                 runTask { data.saveDrive(Drive(drive?.id ?: UUID.randomUUID().toString(), name, category, mapping, accent)) }
             }
         }
@@ -446,7 +448,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                             }
                                             AssistChip(onClick = { grid = !grid }, label = { Text(t(if (grid) Label.ListView else Label.Grid)) })
                                             AssistChip(onClick = { sort = when (sort) { Label.Name -> Label.Date; Label.Date -> Label.Size; else -> Label.Name } }, label = { Text(t(Label.Sort) + " · " + t(sort)) })
-                                            AssistChip(onClick = { editDrive() }, label = { Text(t(Label.NewDrive)) })
+                                            AssistChip(onClick = { editDrive(mapOpenFolder = true) }, label = { Text(t(Label.NewDrive)) })
                                             AssistChip(onClick = { selection = visible.map { it.uri.toString() }.toSet() }, label = { Text(t(Label.SelectAll)) })
                                         }
                                     }
@@ -480,6 +482,19 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                                     }
                                                 }) { Text(t(Label.Paste) + " · " + task.entries.size) }
                                                 TextButton(onClick = { transfer = null }) { Text(t(Label.Cancel)) }
+                                            }
+                                        }
+                                    }
+                                    zipToExtract?.let { (archive, member) ->
+                                        item {
+                                            Row {
+                                                Button(onClick = {
+                                                    prompt = Prompt(t(Label.Extract), member + " → " + directory.name) {
+                                                        runTask { extractZipMember(context.cacheDir, storage, archive, member, directory) }
+                                                        zipToExtract = null
+                                                    }
+                                                }) { Text(t(Label.Extract)) }
+                                                TextButton(onClick = { zipToExtract = null }) { Text(t(Label.Cancel)) }
                                             }
                                         }
                                     }
@@ -586,15 +601,26 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
             }
 
             detail?.let { row ->
-                val target = data.drives().firstOrNull { it.category.equals(row.match.category, true) }?.name ?: row.match.category
+                val matchingDrive = data.drives().firstOrNull { it.category.isNotBlank() && it.category.equals(row.match.category, true) }
+                val target = matchingDrive?.name ?: row.match.category
+                val mappedFolder = matchingDrive?.mapping?.takeIf { it.isNotEmpty() }?.let { mapping ->
+                    (roots + index.map(Indexed::entry)).firstOrNull { it.folder && it.uri.toString() == mapping }
+                }
                 ItemDialog(row.entry, row.path, row.match, target, indexedFolderSizes(index)[row.entry.uri.toString()],
                     dismiss = { detail = null }, actions = buildList {
                         if (!row.entry.folder) {
                             add(Label.Open to { detail = null; openFile(row.entry) })
+                            if (canPreview(row.entry)) add(Label.Preview to { detail = null; previewEntry = row.entry })
                             add(Label.Share to { detail = null; openFile(row.entry, true) })
                             add(Label.Correct to {
                                 detail = null
                                 nameAction(Label.Correct, row.match.category) { data.correct(row.entry, checkedName(it)) }
+                            })
+                            if (mappedFolder != null && row.entry.parent != mappedFolder.uri) add(Label.MoveSuggested to {
+                                detail = null
+                                prompt = Prompt(t(Label.Move), row.entry.name + " → " + mappedFolder.name) {
+                                    runTask { data.transfer(row.entry, mappedFolder, true) }
+                                }
                             })
                             add(Label.Move to {
                                 detail = null
@@ -624,6 +650,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                     dismiss = { active = null }, actions = buildList {
                         if (!entry.folder) {
                             add(Label.Open to { active = null; openFile(entry) })
+                            if (canPreview(entry)) add(Label.Preview to { active = null; previewEntry = entry })
                             add(Label.Share to { active = null; openFile(entry, true) })
                             add(Label.Copy to { active = null; transfer = Transfer(listOf(entry), false); notice = t(Label.Destination) })
                             add(Label.Move to { active = null; transfer = Transfer(listOf(entry), true); notice = t(Label.Destination) })
@@ -645,6 +672,15 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                             })
                         }
                     })
+            }
+            previewEntry?.let { entry ->
+                FilePreview(storage, entry, context.cacheDir, dismiss = { previewEntry = null }) { member ->
+                    previewEntry = null
+                    zipToExtract = entry to member
+                    section = Section.Files
+                    panel = null
+                    notice = t(Label.Destination)
+                }
             }
             prompt?.let { current ->
                 key(current) { ActionPrompt(current) { prompt = null } }

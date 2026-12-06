@@ -6,7 +6,7 @@ The official private repository `ZabiZiar/Z-Smart-Files-Pro` was empty before in
 
 | Area | Current implementation | Verification scope |
 | --- | --- | --- |
-| Browse and file actions | Folder grants, browsing, tabs, list/grid, create, rename, selection, batch rename, share, file copy/move, file properties | Device and SD card matrices pending |
+| Browse and file actions | Folder grants, browsing, tabs, list/grid, create, rename, selection, batch rename, share, file copy/move, file properties, image and text previews, bounded ZIP browse/extraction | Device and SD card matrices pending |
 | Search and organizer | FTS4, name/extension/category/date/size/location filters, textual rules, manual correction; opt-in TXT, DOCX, PPTX, XLSX and ODT input | JVM classification and extraction fixtures |
 | Analysis | Device volumes, indexed usage, file/folder rankings, chart category drill-down, scan snapshots, duplicates and cleanup candidates | Device verification pending |
 | Virtual drives | Folder mappings and logical categories, safe removal, accent color at creation | Device verification pending |
@@ -18,7 +18,7 @@ The official private repository `ZabiZiar/Z-Smart-Files-Pro` was empty before in
 
 - Physical Galaxy A13/Android 14/SD tests, screenshots, large-file and low-memory profiling; paginate index views.
 - Complete folder copy/move/trash, resumable operations, safe provider-independent recovery, configurable trash retention, persistent scan scheduling, detailed progress.
-- Add PDF text parsing and previews, dedicated media playback/metadata/APK inspectors, and ZIP/RAR/TAR/7z browsing/extraction; viewers are delegated to Android in this baseline.
+- Add PDF text parsing and rendering, dedicated media playback/metadata/APK inspectors, multi-item ZIP extraction, and RAR/TAR/7z browsing and extraction.
 - Add network protocols, authenticated local transfer and discovery, encrypted Keystore-backed vault.
 - Extend category and drive customization, per-storage analytics, user tags and edit rules. Verify more Pashto/Dari samples.
 - Test and configure production signing, release distribution, and record stable artifacts.
