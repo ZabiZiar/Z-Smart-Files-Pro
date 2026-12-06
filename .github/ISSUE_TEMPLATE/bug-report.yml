@@ -1,0 +1,24 @@
+name: Report a bug
+description: Report unexpected behavior in Z Smart Files Pro.
+title: "[Bug] "
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: App version, device and Android version
+      placeholder: "0.2.1 Preview, Galaxy A13, Android 14"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the storage type and permission mode if relevant. Use sample files and remove personal file names or paths.
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
