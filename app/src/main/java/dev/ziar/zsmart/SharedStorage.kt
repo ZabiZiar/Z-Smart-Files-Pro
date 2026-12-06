@@ -103,6 +103,14 @@ internal class SharedStorage(private val context: Context) {
             if (folder) -1L else file.length(), file.lastModified(), flags)
     }
 
+    fun catalogMedia(root: Entry, path: File, mime: String, size: Long, modified: Long): Entry? {
+        val base = root.uri.pathSegments.single()
+        val parent = path.parentFile ?: return null
+        if (mime == Column.MIME_TYPE_DIR || path.path == base || !allowedSharedPath(base, path.path)) return null
+        val writable = if (root.supports(Column.FLAG_DIR_SUPPORTS_CREATE)) Column.FLAG_SUPPORTS_DELETE or Column.FLAG_SUPPORTS_RENAME else 0
+        return Entry(root.root, uri(path), uri(parent), path.name, mime, size, modified, writable)
+    }
+
     fun create(parent: Entry, name: String, mime: String): Uri {
         val dst = file(uri(File(file(parent.uri), checkedName(name))))
         val created = if (mime == Column.MIME_TYPE_DIR) dst.mkdir() else dst.createNewFile()

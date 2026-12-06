@@ -32,6 +32,18 @@ class CopyRetained : IOException()
 
 class SafStorage(private val context: Context) {
     private val shared = SharedStorage(context)
+    private val changedFolders = java.util.concurrent.ConcurrentHashMap<Pair<Uri, Uri>, Boolean>()
+
+    fun catalogMedia(root: Entry, path: File, mime: String, size: Long, modified: Long) =
+        shared.catalogMedia(root, path, mime, size, modified)
+
+    fun changedFolder(root: Uri, uri: Uri, includeNewFolders: Boolean = false) {
+        changedFolders.merge(root to uri, includeNewFolders) { old, new -> old || new }
+    }
+
+    fun takeCatalogChanges(): List<Triple<Uri, Uri, Boolean>> = changedFolders.entries.mapNotNull { (key, deep) ->
+        if (changedFolders.remove(key, deep)) Triple(key.first, key.second, deep) else null
+    }
     fun hasDeviceAccess() = hasSharedAccess(context)
     fun isDevice(uri: Uri) = shared.owns(uri)
 
@@ -122,8 +134,10 @@ class SafStorage(private val context: Context) {
         val name = checkedName(rawName)
         if (!parent.supports(Column.FLAG_DIR_SUPPORTS_CREATE)) throw OperationUnsupported()
         if (children(parent).any { it.name.equals(name, ignoreCase = true) }) throw NameTaken()
-        return if (isDevice(parent.uri)) shared.create(parent, name, mime)
+        val created = if (isDevice(parent.uri)) shared.create(parent, name, mime)
         else Documents.createDocument(resolver, parent.uri, mime, name) ?: throw IOException()
+        changedFolder(parent.root, parent.uri)
+        return created
     }
 
     fun rename(entry: Entry, rawName: String): Entry {
@@ -132,14 +146,17 @@ class SafStorage(private val context: Context) {
         val parent = entry.parent ?: throw OperationUnsupported()
         if (!entry.supports(Column.FLAG_SUPPORTS_RENAME)) throw OperationUnsupported()
         if (children(entry.root, parent).any { it.uri != entry.uri && it.name.equals(name, ignoreCase = true) }) throw NameTaken()
-        if (isDevice(entry.uri)) return shared.rename(entry, name)
-        val renamed = Documents.renameDocument(resolver, entry.uri, name) ?: throw IOException()
-        return entry.copy(uri = renamed, name = name)
+        val renamed = if (isDevice(entry.uri)) shared.rename(entry, name)
+        else entry.copy(uri = Documents.renameDocument(resolver, entry.uri, name) ?: throw IOException(), name = name)
+        changedFolder(entry.root, parent, includeNewFolders = entry.folder)
+        return renamed
     }
 
     fun delete(entry: Entry) {
-        if (entry.parent == null || !entry.supports(Column.FLAG_SUPPORTS_DELETE)) throw OperationUnsupported()
+        val parent = entry.parent ?: throw OperationUnsupported()
+        if (!entry.supports(Column.FLAG_SUPPORTS_DELETE)) throw OperationUnsupported()
         if (!removeDocument(entry.uri)) throw IOException()
+        changedFolder(entry.root, parent)
     }
 
     private fun removeDocument(uri: Uri) =

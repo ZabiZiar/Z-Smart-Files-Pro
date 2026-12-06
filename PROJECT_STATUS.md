@@ -1,5 +1,12 @@
 # Project status
 
+## 0.2.1 · Responsive file catalog
+
+- Persist the existing catalog and migrate its populated roots without rebuilding them.
+- Refresh shared categories from Android’s indexed file metadata on changes, and update only the touched folder after app operations. A newly granted root gets a single initial file inventory for entries Android hasn’t indexed.
+- Run the catalog independently of file actions and keep automatic progress off the Dashboard. Duplicate verification and full catalog rebuilds are on demand.
+- Preserve the canonical Android package. The separate 0.2.1 Preview can coexist with earlier debug builds and has independent app data.
+
 ## 0.2.0 · Shared storage and media refresh
 
 - First-launch permission explanation, Android All files access settings, individual folder access fallback, and shared internal/SD roots.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Keep the existing file catalog across launches and upgrades, without scheduled full rescans.
+- Use Android’s shared metadata to populate categories quickly, then quietly complete the first inventory for newly granted storage. Reconcile only directories viewed or changed by file operations.
+- Keep manual rebuilding and content analysis inside Smart tools. Start SHA-256 duplicate checks only when requested.
+
 ## 0.2.0
 
 - Android All files access onboarding, shared-storage browsing, mounted SD card detection, and retained folder grants.

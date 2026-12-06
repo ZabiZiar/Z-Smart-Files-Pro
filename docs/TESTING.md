@@ -9,3 +9,7 @@ CI's JVM and lint results do not constitute a physical device or emulator test.
 ## 0.2 storage and media checks
 
 The access boundary tests cover shared media, private Android folders, traversal, volume-prefix collisions, and hidden names. A device smoke test should first open a clean installation with no grants, enable All files access, and return to confirm automatic images, videos, files and audio categorization. Test duplicate fixtures on internal storage and removable storage, and confirm opening photo, video and audio in the app. Check both canonical and Preview package variants, persisted settings, permission revocation and the per-folder fallback.
+
+## 0.2.1 catalog regression checks
+
+Check that a v1 populated cache marks its existing roots as initialized, a new SD card schedules just the new root, metadata changes update the existing catalog, and a folder deletion does not remove catalog entries from another root. On a device, close and reopen after initial inventory, return after adding a photo and a document, browse while a new volume is being cataloged, and run the duplicate tool explicitly.

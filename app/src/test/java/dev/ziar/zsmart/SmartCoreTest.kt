@@ -7,6 +7,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmartCoreTest {
+    @Test fun catalogBootstrapOnlySelectsPreviouslyUnseenRoots() {
+        val internal = "internal"
+        val sd = "sd-card"
+        assertEquals(emptySet<String>(), rootsNeedingBootstrap(listOf(internal), setOf(internal)))
+        assertEquals(setOf(sd), rootsNeedingBootstrap(listOf(internal, sd), setOf(internal)))
+        assertEquals(emptySet<String>(), rootsNeedingBootstrap(listOf(internal, sd), setOf(internal, sd)))
+        assertEquals(setOf(sd), rootsNeedingBootstrap(listOf(sd, sd), emptySet()))
+        assertEquals(emptySet<String>(), rootsNeedingBootstrap(emptyList(), setOf(internal)))
+    }
+
     @Test fun sharedCatalogExcludesRestrictedFoldersAndPathsOutsideItsVolume() {
         val root = "/storage/emulated/0"
         assertTrue(allowedSharedPath(root, "$root/DCIM/Camera/IMG.jpg"))

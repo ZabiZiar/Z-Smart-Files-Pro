@@ -9,3 +9,5 @@
 - Virtual drives store optional SAF folder mappings or category queries. Both use the same browser and local index.
 
 Follow-up implementation order: device-level SAF reliability, persistent recovery of partial external copies, low-memory index pagination, MediaStore and preview coverage, archive extraction, vetted network providers and authenticated transfer, then the hardware-backed vault.
+
+The 0.2.1 catalog migrates existing rows in place, tracks initialized roots, and consumes MediaStore version and generation changes. The metadata pass updates changed entries without crawling files or re-reading document content. A new root is inventoried once in a separate coroutine. File operations and directory navigation enqueue targeted updates. The Files browser fetches the active directory directly and can reveal files not present in the Android index.

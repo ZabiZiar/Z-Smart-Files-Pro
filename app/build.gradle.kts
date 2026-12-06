@@ -12,14 +12,14 @@ android {
         applicationId = "dev.ziar.zsmart"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         manifestPlaceholders["appLabel"] = "Z Smart Files Pro"
     }
     if (providers.gradleProperty("zsmartPreviewInstall").orNull == "true") {
         buildTypes.getByName("debug").apply {
-            applicationIdSuffix = ".preview"
-            manifestPlaceholders["appLabel"] = "Z Smart Files Pro Preview"
+            applicationIdSuffix = ".preview21"
+            manifestPlaceholders["appLabel"] = "Z Smart Files Pro 0.2.1 Preview"
         }
     }
     val signingFile = providers.environmentVariable("ZSMART_KEYSTORE").orNull
