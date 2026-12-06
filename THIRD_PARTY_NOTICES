@@ -1,0 +1,7 @@
+Z Smart Files Pro contains original application code. The five applications in docs/RESEARCH.md were consulted as references. Their code, icons and screenshots are not distributed here.
+
+AndroidX and Jetpack Compose: The Android Open Source Project, Apache License 2.0.
+Kotlin, kotlinx.coroutines and Compose compiler plugin: JetBrains and contributors, Apache License 2.0.
+Gradle Wrapper and Android Gradle Plugin: Gradle Inc. and the Android Open Source Project respectively, Apache License 2.0.
+JUnit: JUnit contributors, Eclipse Public License 1.0, used only for JVM tests.
+The official Gradle wrapper files retain their upstream notices.

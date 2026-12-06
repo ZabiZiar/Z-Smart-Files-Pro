@@ -1,3 +1,28 @@
 # Project status
 
-The official repository was empty before initialization. Development begins with an original, offline-first Android application using the Storage Access Framework. No features or APK have been verified at this commit.
+**0.1.0 · Android file manager and offline organization foundation**
+
+The official private repository `ZabiZiar/Z-Smart-Files-Pro` was empty before initialization. The project uses original Kotlin and Compose code, persistable Android SAF grants, SQLite FTS4, and a shaded Material 3 dashboard. The public app name is Z Smart Files Pro.
+
+| Area | Current implementation | Verification scope |
+| --- | --- | --- |
+| Browse and file actions | Folder grants, browsing, tabs, list/grid, create, rename, selection, batch rename, share, file copy/move, file properties | Device and SD card matrices pending |
+| Search and organizer | FTS4, name/extension/category/date/size/location filters, textual rules, manual correction; opt-in TXT, DOCX, PPTX, XLSX and ODT input | JVM classification and extraction fixtures |
+| Analysis | Device volumes, indexed usage, file/folder rankings, chart category drill-down, scan snapshots, duplicates and cleanup candidates | Device verification pending |
+| Virtual drives | Folder mappings and logical categories, safe removal, accent color at creation | Device verification pending |
+| File safety | App-managed file Trash, restore, permanent erase confirmation, source rechecks, move history and undo | Hash fixtures; crash and real provider tests pending |
+| Language and design | English, Pashto, Dari, RTL, light/dark/AMOLED themes, accent colors, original icon | Visual and accessibility review pending |
+| Build and distribution | Gradle wrapper, Android CI, debug APK and conditional signed release artifact | Check Actions run results and the current commit |
+
+## Remaining requirements
+
+- Physical Galaxy A13/Android 14/SD tests, screenshots, large-file and low-memory profiling; paginate index views.
+- Complete folder copy/move/trash, resumable operations, safe provider-independent recovery, configurable trash retention, persistent scan scheduling, detailed progress.
+- Add PDF text parsing and previews, dedicated media playback/metadata/APK inspectors, and ZIP/RAR/TAR/7z browsing/extraction; viewers are delegated to Android in this baseline.
+- Add network protocols, authenticated local transfer and discovery, encrypted Keystore-backed vault.
+- Extend category and drive customization, per-storage analytics, user tags and edit rules. Verify more Pashto/Dari samples.
+- Test and configure production signing, release distribution, and record stable artifacts.
+
+## Known limits
+
+Android grants depend on the document provider. Interrupted writes can leave a partial file in a provider that cannot delete or rename it. Rescan after mutations to refresh the derived index. Storage history refers to accessible indexed files and excludes scans with unreadable items. No digital storage partitions are changed.
