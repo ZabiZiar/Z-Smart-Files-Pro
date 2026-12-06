@@ -6,6 +6,7 @@
 - Refresh shared categories from Android’s indexed file metadata on changes, and update only the touched folder after app operations. A newly granted root gets a single initial file inventory for entries Android hasn’t indexed.
 - Run the catalog independently of file actions and keep automatic progress off the Dashboard. Duplicate verification and full catalog rebuilds are on demand.
 - Preserve the canonical Android package. The separate 0.2.1 Preview can coexist with earlier debug builds and has independent app data.
+- Local assembly, ten JVM tests, Android Lint and both APK-signature checks passed. Synthetic SQLite checks confirmed that migration preserves existing volumes and subtree removal remains scoped to its root. [GitHub Actions run 7](https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions/runs/47691191647) published the [0.2.1 debug APK](https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions/runs/47691191647/artifacts/16005087321). End-to-end timing on the Galaxy A13 remains unmeasured.
 
 ## 0.2.0 · Shared storage and media refresh
 
