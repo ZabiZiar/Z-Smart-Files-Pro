@@ -233,7 +233,7 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
             }
         }
         val groups = search("", limit = -1, allowedRoots = allowedRoots)
-            .filter { !it.entry.folder && it.entry.bytes > 0 }.groupBy { it.entry.bytes }
+            .filter { !it.entry.folder && it.entry.bytes >= 0 }.groupBy { it.entry.bytes }
         val duplicates = buildList {
             groups.values.filter { it.size > 1 }.forEach { group ->
                 job.ensureActive()

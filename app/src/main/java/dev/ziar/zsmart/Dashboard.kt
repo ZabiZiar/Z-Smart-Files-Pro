@@ -107,7 +107,7 @@ internal fun FileMark(label: Label, modifier: Modifier, tint: Color) {
 
 @Composable
 internal fun AccessWelcome(request: () -> Unit, chooseFolder: () -> Unit, skip: () -> Unit, language: (String) -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(20.dp)) {

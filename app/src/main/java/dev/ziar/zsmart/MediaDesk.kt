@@ -17,6 +17,8 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -35,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as ComposeSize
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -432,8 +435,24 @@ private fun FullPhoto(entry: Entry) {
         loaded = true
     }
     val image = photo
-    if (image != null) Image(image.asImageBitmap(), entry.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-    else if (loaded) Text(l(Label.PlaybackError))
+    if (image != null) {
+        var scale by remember { mutableFloatStateOf(1f) }
+        var pan by remember { mutableStateOf(Offset.Zero) }
+        val transform = rememberTransformableState { zoomChange, panChange, _ ->
+            scale = (scale * zoomChange).coerceIn(1f, 5f)
+            pan = if (scale == 1f) Offset.Zero else pan + panChange
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().transformable(transform), contentAlignment = Alignment.Center) {
+            val limitX = constraints.maxWidth * (scale - 1f) / 2
+            val limitY = constraints.maxHeight * (scale - 1f) / 2
+            Image(image.asImageBitmap(), entry.name, Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = pan.x.coerceIn(-limitX, limitX)
+                translationY = pan.y.coerceIn(-limitY, limitY)
+            }, contentScale = ContentScale.Fit)
+        }
+    } else if (loaded) Text(l(Label.PlaybackError))
     else CircularProgressIndicator()
 }
 

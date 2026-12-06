@@ -17,6 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.horizontalScroll
@@ -431,6 +432,12 @@ private fun SmartFiles(activity: ComponentActivity, storage: SafStorage, data: L
     BackHandler(canGoBack) { goBack() }
 
     val dark = theme == "black" || theme == "dark" || (theme == "system" && isSystemInDarkTheme())
+    SideEffect {
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
     val scheme = if (dark) darkColorScheme(primary = lightAccents[accent], background = if (theme == "black") Color.Black else Color(0xFF101827),
         surface = if (theme == "black") Color.Black else Color(0xFF172135), surfaceContainer = Color(0xFF1D2A40),
         secondaryContainer = Color(0xFF243B5E), onSecondaryContainer = Color(0xFFE3EDFF))
