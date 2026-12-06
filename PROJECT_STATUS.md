@@ -6,7 +6,10 @@
 - Automatic indexing, live category counts, visible recent files, redesigned dashboard and expanded Settings.
 - Photo and video galleries with thumbnails, embedded picture and video viewers, and a local audio queue with a mini player.
 - Exact duplicate detection requested automatically after the scan by default. Results are for review and the app does not remove matches automatically.
-- Real-device Galaxy A13 testing, network transfer, PDF text extraction, and the encrypted private vault remain open.
+- [GitHub Actions run 5](https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions/runs/47687179857) finished successfully and published the [0.2.0 debug APK](https://github.com/ZabiZiar/Z-Smart-Files-Pro/actions/runs/47687179857/artifacts/16003004250).
+- Local Gradle assembly, nine JVM tests and Android Lint passed. APK signatures verified for `dev.ziar.zsmart` and the separately installable `dev.ziar.zsmart.preview`.
+- The Android 14 software emulator reached ADB boot completion, but its package service returned a broken pipe during installation. Galaxy A13 and removable SD smoke testing remain open.
+- Network transfer, PDF text extraction, and the encrypted private vault remain open.
 
 ## Previous baseline
 
