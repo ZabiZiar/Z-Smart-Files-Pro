@@ -19,11 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -67,81 +63,7 @@ internal fun ActionCard(title: String, description: String?, action: () -> Unit)
     }
 }
 
-@Composable
-private fun Gauge(fraction: Float, tint: Color, track: Color, modifier: Modifier) {
-    Canvas(modifier) {
-        val stroke = 8.dp.toPx()
-        val offset = Offset(stroke / 2, stroke / 2)
-        val diameter = Size(size.width - stroke, size.height - stroke)
-        drawArc(track, -90f, 360f, false, offset, diameter, style = Stroke(stroke))
-        if (fraction > 0f) drawArc(tint, -90f, 360f * fraction, false, offset, diameter, style = Stroke(stroke, cap = StrokeCap.Round))
-    }
-}
-
-@Composable
-internal fun StorageBanner(volumes: List<Volume>) {
-    val context = LocalContext.current
-    var active by remember { mutableIntStateOf(0) }
-    val volume = volumes.getOrNull(active) ?: volumes.firstOrNull()
-    val used = volume?.let { (it.total - it.available).coerceAtLeast(0L) } ?: 0L
-    val ratio = (used.toFloat() / (volume?.total ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f)
-    val textColor = Color(0xFFEEFFF6)
-    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF102D2A), Color(0xFF234D40))), RoundedCornerShape(28.dp))) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(l(Label.Storage), color = Color(0xFFB3E6D0), style = MaterialTheme.typography.labelLarge)
-            if (volume != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(bytes(context, volume.available), color = textColor, style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold)
-                        Text(l(Label.Free), color = Color(0xFFB3E6D0), style = MaterialTheme.typography.bodyMedium)
-                        Spacer(Modifier.height(8.dp))
-                        Text(l(Label.Capacity) + " · " + bytes(context, volume.total), color = textColor)
-                        Text(l(Label.Used) + " · " + bytes(context, used), color = textColor)
-                    }
-                    Box(Modifier.size(84.dp), contentAlignment = Alignment.Center) {
-                        Gauge(ratio, Color(0xFF6EF0B9), Color(0xFF53746A), Modifier.fillMaxSize())
-                        Text("${(ratio * 100).toInt()}%", color = textColor, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    volumes.forEachIndexed { i, item ->
-                        FilterChip(i == active, { active = i }, label = { Text(item.name, color = textColor) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Color(0xFF477965)))
-                    }
-                }
-            } else Text(l(Label.Unknown), color = textColor)
-        }
-    }
-}
-
-private val categories = listOf(Label.Images, Label.Videos, Label.Audio, Label.Documents, Label.Downloads,
-    Label.Installers, Label.Archives, Label.Projects, Label.Other)
-private val glyphs = listOf("▧", "▷", "♫", "▤", "↓", "◇", "▣", "⌘", "⋯")
 private val tokenColors = listOf(Color(0xFFB9EED9), Color(0xFFD9E5FF), Color(0xFFF3D8E8), Color(0xFFF9E4B8))
-
-@Composable
-internal fun CategoryGrid(open: (Label) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        categories.chunked(3).forEachIndexed { rowIndex, labels ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                labels.forEachIndexed { columnIndex, label ->
-                    val i = rowIndex * 3 + columnIndex
-                    Card(onClick = { open(label) }, modifier = Modifier.weight(1f),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(36.dp).background(tokenColors[i % tokenColors.size], RoundedCornerShape(11.dp)),
-                                contentAlignment = Alignment.Center) {
-                                Text(glyphs[i], style = MaterialTheme.typography.titleMedium, color = Color(0xFF18332C))
-                            }
-                            Text(l(label), style = MaterialTheme.typography.labelMedium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -153,8 +75,10 @@ internal fun EntryCard(entry: Entry, note: String?, selected: Boolean, open: () 
             if (!compact) {
                 Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center) {
-                    Text(if (entry.folder) "▰" else glyphs[categories.indexOf(Label.valueOf(entry.kind.name))],
-                        color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.titleMedium)
+                    if (!entry.folder && entry.kind in setOf(Kind.Images, Kind.Videos)) {
+                        Surface(shape = RoundedCornerShape(12.dp)) { MediaTile(entry, Modifier.fillMaxSize()) }
+                    } else FileMark(if (entry.folder) Label.Files else categoryLabel(entry.kind), Modifier.size(22.dp),
+                        MaterialTheme.colorScheme.onSecondaryContainer)
                 }
                 Spacer(Modifier.width(10.dp))
             }
@@ -229,7 +153,7 @@ internal fun DriveCard(drive: Drive, usage: Long?, open: () -> Unit, edit: () ->
 }
 
 @Composable
-internal fun IndexedSearch(data: LibraryData, roots: List<Entry>, revision: Int, open: (Indexed) -> Unit) {
+internal fun IndexedSearch(data: LibraryData, roots: List<Entry>, revision: Int, hidden: Boolean, open: (Indexed) -> Unit) {
     var query by remember { mutableStateOf("") }
     var filters by remember { mutableStateOf(false) }
     var extension by remember { mutableStateOf("") }
@@ -239,12 +163,14 @@ internal fun IndexedSearch(data: LibraryData, roots: List<Entry>, revision: Int,
     var root by remember { mutableStateOf("") }
     var history by remember { mutableStateOf(data.recentSearches()) }
     var matches by remember { mutableStateOf(emptyList<Indexed>()) }
-    LaunchedEffect(query, extension, min, days, category, root, revision) {
+    val rootIds = roots.map { it.root.toString() }
+    LaunchedEffect(query, extension, min, days, category, root, revision, rootIds, hidden) {
         delay(180)
         val threshold = min.toLongOrNull()?.coerceIn(0, 10_000_000)?.times(1024 * 1024) ?: 0L
         val after = days.toLongOrNull()?.coerceIn(1, 50_000)?.let { System.currentTimeMillis() - it * 86_400_000L } ?: 0L
         matches = withContext(Dispatchers.IO) {
-            runCatching { data.search(query, SearchFilter(category.trim(), extension.trim(), threshold, root, after), limit = 70) }.getOrDefault(emptyList())
+            runCatching { data.search(query, SearchFilter(category.trim(), extension.trim(), threshold, root, after), limit = 70,
+                allowedRoots = rootIds, showHidden = hidden) }.getOrDefault(emptyList())
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +221,7 @@ internal fun indexedFolderSizes(index: List<Indexed>): Map<String, Long> {
 
 internal fun LazyListScope.analysis(index: List<Indexed>, volumes: List<Volume>, data: LibraryData, revision: Int,
     open: (Indexed) -> Unit) {
-    item { StorageBanner(volumes) }
+    item { StorageOverview(volumes, null) }
     val files = index.filterNot { it.entry.folder }
     val total = files.sumOf { it.entry.bytes.coerceAtLeast(0) }
     val groups = files.groupBy { it.entry.kind }.mapValues { row -> row.value.sumOf { it.entry.bytes.coerceAtLeast(0) } }

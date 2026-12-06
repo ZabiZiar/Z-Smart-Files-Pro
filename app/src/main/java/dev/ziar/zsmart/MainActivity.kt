@@ -4,6 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
+import android.Manifest
+import android.net.Uri
+import android.provider.Settings
 import android.provider.DocumentsContract.Document as Column
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -11,6 +15,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -21,7 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
@@ -49,12 +57,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val storage = SafStorage(applicationContext)
         val data = LibraryData(applicationContext, storage)
-        setContent { SmartFiles(storage, data) }
+        setContent { SmartFiles(this, storage, data) }
     }
 }
 
 private enum class Section(val label: Label) {
-    Home(Label.Home), Files(Label.Files), Tools(Label.Tools), Menu(Label.Menu)
+    Home(Label.Home), Files(Label.Files), Tools(Label.Tools), Menu(Label.SettingsTitle)
 }
 
 private enum class Panel(val label: Label) {
@@ -71,14 +79,26 @@ private data class Prompt(
 
 internal val LocalLanguage = compositionLocalOf { "en" }
 @Composable internal fun l(label: Label): String = label.text(LocalLanguage.current)
-private val accents = listOf(Color(0xFF117058), Color(0xFF3649AF), Color(0xFF8A3C60), Color(0xFF91611B))
-private val lightAccents = listOf(Color(0xFF69DEB0), Color(0xFFAFB9FF), Color(0xFFFFADC9), Color(0xFFFFCD82))
+private val accents = listOf(Color(0xFF2855A3), Color(0xFF107565), Color(0xFF8A3C60), Color(0xFF91611B))
+private val lightAccents = listOf(Color(0xFFADC8FF), Color(0xFF78E6C2), Color(0xFFFFADC9), Color(0xFFFFCD82))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SmartFiles(storage: SafStorage, data: LibraryData) {
+private fun SmartFiles(activity: ComponentActivity, storage: SafStorage, data: LibraryData) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val audio = remember { AudioDesk(context.applicationContext) }
+    var deviceAccess by remember { mutableStateOf(storage.hasDeviceAccess()) }
+    var accessPromptSeen by remember { mutableStateOf(data.preference("access-intro", "false") == "true") }
+    var autoScan by remember { mutableStateOf(data.preference("auto-scan", "true") == "true") }
+    var autoDuplicates by remember { mutableStateOf(data.preference("auto-duplicates", "true") == "true") }
+    var catalogRequest by remember { mutableIntStateOf(0) }
+    var rootsLoaded by remember { mutableStateOf(false) }
+    var lastScanAt by remember { mutableStateOf(0L) }
+    var indexing by remember { mutableStateOf(false) }
+    var duplicateWork by remember { mutableStateOf<Job?>(null) }
+    val finding = duplicateWork != null
+    var media by remember { mutableStateOf<Pair<Entry, List<Entry>>?>(null) }
     var lang by remember { mutableStateOf(data.preference("language", "en")) }
     var theme by remember { mutableStateOf(data.preference("theme", "system")) }
     var accent by remember { mutableIntStateOf(data.preference("accent", "0").toIntOrNull()?.coerceIn(0, 3) ?: 0) }
@@ -98,11 +118,12 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
     var notice by remember { mutableStateOf("") }
     var resultLabel by remember { mutableStateOf("") }
     var resultRows by remember { mutableStateOf(emptyList<Indexed>()) }
+    var category by remember { mutableStateOf<Label?>(null) }
     var duplicates by remember { mutableStateOf<Pair<List<List<Indexed>>, Int>?>(null) }
     var scanStatus by remember { mutableStateOf<ScanReport?>(null) }
-    var withContent by remember { mutableStateOf(false) }
+    var withContent by remember { mutableStateOf(data.preference("deep-scan", "false") == "true") }
     var hidden by remember { mutableStateOf(data.preference("hidden", "false") == "true") }
-    var grid by remember { mutableStateOf(false) }
+    var grid by remember { mutableStateOf(data.preference("browser-grid", "false") == "true") }
     var sort by remember { mutableStateOf(Label.Name) }
     var quickFilter by remember { mutableStateOf("") }
     var previewEntry by remember { mutableStateOf<Entry?>(null) }
@@ -111,9 +132,19 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
 
     var roots by remember { mutableStateOf(emptyList<Entry>()) }
     var volumes by remember { mutableStateOf(emptyList<Volume>()) }
-    var index by remember { mutableStateOf(emptyList<Indexed>()) }
+    var indexedSnapshot by remember { mutableStateOf(emptyList<Indexed>()) }
+    val grantedUris = remember(roots, deviceAccess) { roots.filter { deviceAccess || !storage.isDevice(it.root) }.map { it.root }.toSet() }
+    val index = remember(indexedSnapshot, grantedUris) { indexedSnapshot.filter { it.entry.root in grantedUris } }
+    val visibleIndex = remember(index, hidden) { if (hidden) index else index.filterNot { hiddenCatalogPath(it.path) } }
+    val categoryRows = remember(visibleIndex, category) { category?.let { rowsForCategory(visibleIndex, it, true).sortedByDescending { row -> row.entry.modified } }.orEmpty() }
+    val categoryStats = remember(visibleIndex) {
+        val files = visibleIndex.filterNot { it.entry.folder }
+        val byKind = files.groupBy { categoryLabel(it.entry.kind) }.toMutableMap()
+        byKind[Label.Downloads] = files.filter { isDownload(it.path) }
+        byKind.mapValues { (_, list) -> list.size to list.sumOf { it.entry.bytes.coerceAtLeast(0) } }
+    }
     var rows by remember(directory) { mutableStateOf(emptyList<Entry>()) }
-    LaunchedEffect(revision) {
+    LaunchedEffect(revision, deviceAccess) {
         val snapshot = withContext(Dispatchers.IO) {
             val granted = storage.roots()
             val capacity = runCatching { storage.volumes() }.getOrDefault(emptyList())
@@ -122,9 +153,10 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
         }
         roots = snapshot.first
         volumes = snapshot.second
-        index = snapshot.third
+        indexedSnapshot = snapshot.third
+        rootsLoaded = true
     }
-    LaunchedEffect(directory, revision) {
+    LaunchedEffect(directory, revision, deviceAccess) {
         val current = directory
         rows = if (current == null) emptyList() else withContext(Dispatchers.IO) {
             runCatching { storage.children(current) }.getOrDefault(emptyList())
@@ -140,8 +172,12 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
     }
     val t: (Label) -> String = { it.text(lang) }
 
-    fun runTask(refresh: Boolean = true, action: suspend () -> Unit) {
+    fun runTask(refresh: Boolean = true, reindex: Boolean = false, action: suspend () -> Unit) {
         if (work?.isActive == true) return
+        if (reindex) {
+            duplicateWork?.cancel()
+            duplicates = null
+        }
         work = scope.launch {
             progress = 0
             try {
@@ -159,16 +195,160 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                 })
             } finally {
                 if (refresh) revision++
+                if (reindex) catalogRequest++
                 work = null
             }
         }
     }
 
-    val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
-        if (uri != null) runTask { storage.addRoot(uri) }
+    fun dismissIntro() {
+        accessPromptSeen = true
+        data.preference("access-intro", "true", true)
     }
 
-    fun openFile(entry: Entry, share: Boolean = false) {
+    DisposableEffect(activity, audio) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val current = storage.hasDeviceAccess()
+                if (current != deviceAccess) {
+                    deviceAccess = current
+                    duplicateWork?.cancel()
+                    duplicates = null
+                    catalogRequest++
+                    if (current) dismissIntro() else {
+                        audio.stop()
+                        media = null
+                    }
+                } else if (autoScan && lastScanAt > 0L &&
+                    android.os.SystemClock.elapsedRealtime() - lastScanAt > 45_000L) {
+                    catalogRequest++
+                }
+            }
+            if (event == Lifecycle.Event.ON_START) audio.setForeground(true)
+            if (event == Lifecycle.Event.ON_STOP) audio.setForeground(false)
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose {
+            activity.lifecycle.removeObserver(observer)
+            audio.stop()
+        }
+    }
+    val accessSettings = rememberLauncherForActivityResult(StartActivityForResult()) {
+        val current = storage.hasDeviceAccess()
+        if (current != deviceAccess) {
+            deviceAccess = current
+            catalogRequest++
+        }
+        if (current) dismissIntro()
+    }
+    val legacyPermissions = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+        deviceAccess = storage.hasDeviceAccess()
+        if (deviceAccess) {
+            dismissIntro()
+            catalogRequest++
+        }
+    }
+    fun requestAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                accessSettings.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.fromParts("package", context.packageName, null)))
+            } catch (_: ActivityNotFoundException) {
+                try {
+                    accessSettings.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (_: ActivityNotFoundException) {
+                    notice = t(Label.Error)
+                }
+            }
+        } else {
+            legacyPermissions.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
+        }
+    }
+    val picker = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        if (uri != null) runTask(reindex = true) {
+            storage.addRoot(uri)
+            withContext(Dispatchers.Main) { dismissIntro() }
+        }
+    }
+
+    fun findDuplicates() {
+        if (duplicateWork != null) return
+        duplicateWork = scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val allowed = storage.roots().map { it.root.toString() }
+                    data.duplicates(allowed) {}
+                }
+                duplicates = result
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                notice = t(Label.Error)
+            } finally {
+                duplicateWork = null
+            }
+        }
+    }
+
+    fun scanFiles() {
+        val deep = withContent
+        val priorDuplicate = duplicateWork
+        priorDuplicate?.cancel()
+        runTask(false) {
+            priorDuplicate?.join()
+            withContext(Dispatchers.Main) { indexing = true; duplicates = null }
+            try {
+                val available = storage.roots()
+                val report = data.scan(available, deep) { count -> scope.launch { progress = count } }
+                withContext(Dispatchers.Main) {
+                    scanStatus = report
+                    lastScanAt = android.os.SystemClock.elapsedRealtime()
+                    revision++
+                    if (autoDuplicates || panel == Panel.Duplicates) {
+                        if (report.files > 1) findDuplicates()
+                        else duplicates = emptyList<List<Indexed>>() to 0
+                    }
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { indexing = false }
+            }
+        }
+    }
+    var lastCatalogRequest by remember { mutableIntStateOf(-1) }
+    val rootSignature = roots.map { it.root.toString() }
+    LaunchedEffect(rootsLoaded, rootSignature, deviceAccess, catalogRequest, work == null) {
+        if (rootsLoaded && work == null && lastCatalogRequest != catalogRequest &&
+            (autoScan || catalogRequest > 0) && (roots.isNotEmpty() || indexedSnapshot.isNotEmpty())) {
+            lastCatalogRequest = catalogRequest
+            scanFiles()
+        }
+    }
+    fun openDuplicates() {
+        panel = Panel.Duplicates
+        if (duplicates == null && work == null && roots.isNotEmpty()) {
+            if (indexedSnapshot.isEmpty()) catalogRequest++ else findDuplicates()
+        }
+    }
+
+    fun openFile(entry: Entry, share: Boolean = false, playlist: List<Entry> = emptyList()) {
+        if (!share) {
+            when (entry.kind) {
+                Kind.Audio -> {
+                    audio.play(entry, playlist)
+                    data.recordOpen(entry)
+                    revision++
+                    return
+                }
+                Kind.Images, Kind.Videos -> {
+                    audio.pause()
+                    media = entry to (playlist.ifEmpty { listOf(entry) })
+                    data.recordOpen(entry)
+                    revision++
+                    return
+                }
+                else -> Unit
+            }
+        }
         val intent = if (share) Intent(Intent.ACTION_SEND).apply {
             type = entry.mime
             putExtra(Intent.EXTRA_STREAM, entry.uri)
@@ -203,16 +383,24 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
         if (row.entry.folder) jump(row.entry) else detail = row
     }
     fun results(title: String, found: List<Indexed>) {
+        category = null
         resultLabel = title
         resultRows = found
         panel = Panel.Results
     }
+    fun openCategory(label: Label) {
+        category = label
+        resultLabel = t(label)
+        panel = Panel.Results
+        if (visibleIndex.isEmpty() && roots.isNotEmpty() && work == null) catalogRequest++
+    }
+
     fun editRule() {
         prompt = Prompt(t(Label.AddRule), fields = listOf(t(Label.Category) to "", t(Label.Keyword) to "")) { values ->
             val category = values[0].trim()
             val keyword = values[1].trim()
             if (category.isBlank() || keyword.isBlank()) notice = t(Label.Invalid)
-            else runTask { data.saveRules(data.rules() + Rule(category, keyword)) }
+            else runTask(reindex = true) { data.saveRules(data.rules() + Rule(category, keyword)) }
         }
     }
     fun editDrive(drive: Drive? = null, mapOpenFolder: Boolean = false) {
@@ -229,7 +417,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
         }
     }
     fun nameAction(label: Label, initial: String = "", action: suspend (String) -> Unit) {
-        prompt = Prompt(t(label), fields = listOf(t(Label.Name) to initial)) { value -> runTask { action(value[0]) } }
+        prompt = Prompt(t(label), fields = listOf(t(Label.Name) to initial)) { value -> runTask(reindex = label != Label.Correct) { action(value[0]) } }
     }
 
     val canGoBack = panel != null || section != Section.Home
@@ -243,14 +431,25 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
     BackHandler(canGoBack) { goBack() }
 
     val dark = theme == "black" || theme == "dark" || (theme == "system" && isSystemInDarkTheme())
-    val scheme = if (dark) darkColorScheme(primary = lightAccents[accent], background = if (theme == "black") Color.Black else Color(0xFF101817),
-        surface = if (theme == "black") Color.Black else Color(0xFF151E1C), surfaceContainer = Color(0xFF1D2926),
-        secondaryContainer = Color(0xFF24443A), onSecondaryContainer = Color(0xFFDCF7EC))
-    else lightColorScheme(primary = accents[accent], background = Color(0xFFF4F8F6), surface = Color(0xFFFAFCFB),
-        surfaceContainer = Color(0xFFE8F1ED), secondaryContainer = Color(0xFFD4EEE4), onSecondaryContainer = Color(0xFF143A31))
+    val scheme = if (dark) darkColorScheme(primary = lightAccents[accent], background = if (theme == "black") Color.Black else Color(0xFF101827),
+        surface = if (theme == "black") Color.Black else Color(0xFF172135), surfaceContainer = Color(0xFF1D2A40),
+        secondaryContainer = Color(0xFF243B5E), onSecondaryContainer = Color(0xFFE3EDFF))
+    else lightColorScheme(primary = accents[accent], background = Color(0xFFF3F6FC), surface = Color.White,
+        surfaceContainer = Color(0xFFF8FAFF), secondaryContainer = Color(0xFFDCE9FD), onSecondaryContainer = Color(0xFF173259))
 
     CompositionLocalProvider(LocalLanguage provides lang, LocalLayoutDirection provides if (lang == "en") LayoutDirection.Ltr else LayoutDirection.Rtl) {
         MaterialTheme(colorScheme = scheme) {
+            if (!accessPromptSeen && !deviceAccess) {
+                Surface(Modifier.fillMaxSize(), color = scheme.background) {
+                    AccessWelcome(::requestAccess, { picker.launch(null) }, ::dismissIntro) { code ->
+                        lang = code
+                        data.preference("language", code, true)
+                    }
+                }
+                Box(Modifier.fillMaxSize().systemBarsPadding(), contentAlignment = Alignment.BottomCenter) {
+                    SnackbarHost(snackbar)
+                }
+            } else {
             Scaffold(
                 containerColor = scheme.background,
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -259,7 +458,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                         title = {
                             Text(if (panel == Panel.Results) resultLabel else panel?.label?.let(t)
                                 ?: if (section == Section.Home) "Z Smart Files Pro" else t(section.label),
-                                fontWeight = FontWeight.Bold)
+                                fontWeight = FontWeight.Black)
                         },
                         navigationIcon = {
                             if (panel != null || (section == Section.Files && directory != null))
@@ -274,12 +473,15 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                     )
                 },
                 bottomBar = {
-                    NavigationBar(containerColor = scheme.surfaceContainer) {
-                        val icons = listOf(Icons.Default.Home, Icons.AutoMirrored.Filled.List, Icons.Default.Star, Icons.Default.Menu)
+                    Column {
+                        AudioDock(audio)
+                        NavigationBar(containerColor = scheme.surfaceContainer) {
+                        val icons = listOf(Icons.Default.Home, Icons.AutoMirrored.Filled.List, Icons.Default.Star, Icons.Default.Settings)
                         Section.entries.forEachIndexed { i, item ->
                             NavigationBarItem(section == item && panel == null, onClick = { section = item; panel = null },
                                 icon = { Icon(icons[i], null) }, label = { Text(t(item.label), maxLines = 1) })
                         }
+                    }
                     }
                 }
             ) { inset ->
@@ -292,42 +494,69 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                         Card {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                                Text(if (progress == 0) t(Label.Busy) else t(Label.ScanProgress).format(progress))
+                                Text(when {
+                                    indexing -> t(Label.Indexing)
+                                    else -> t(Label.Busy)
+                                })
+                                if (progress > 0) Text(t(Label.ScanProgress).format(progress), style = MaterialTheme.typography.bodySmall)
                                 TextButton(onClick = { work?.cancel() }) { Text(t(Label.Cancel)) }
                             }
                         }
                     }
                     when (panel) {
-                        Panel.Search -> item { IndexedSearch(data, roots, revision) { openResult(it) } }
+                        Panel.Search -> item { IndexedSearch(data, roots.filter { it.root in grantedUris }, revision, hidden) { openResult(it) } }
                         Panel.Access -> {
+                            item { AccessStatus(deviceAccess, ::requestAccess) }
                             item { Text(t(Label.AccessHelp)); Button(onClick = { picker.launch(null) }) { Text(t(Label.AddFolder)) } }
-                            roots.forEach { root ->
+                            roots.filterNot { storage.isDevice(it.root) }.forEach { root ->
                                 item {
                                     ActionCard(root.name, t(Label.Revoke)) {
-                                        prompt = Prompt(t(Label.Revoke), root.name) { runTask { storage.revoke(root); data.purgeRoot(root.root) } }
+                                        prompt = Prompt(t(Label.Revoke), root.name) { runTask(reindex = true) {
+                                            storage.revoke(root)
+                                            data.purgeRoot(root.root)
+                                        } }
                                     }
                                 }
                             }
                         }
-                        Panel.Results -> indexedRows(resultRows, ::openResult)
+                        Panel.Results -> {
+                            val chosen = category
+                            if (chosen == null) indexedRows(resultRows.filter { it.entry.root in grantedUris }, ::openResult)
+                            else {
+                                if (categoryRows.isEmpty() && roots.isEmpty()) item { AccessStatus(deviceAccess, ::requestAccess) }
+                                if (categoryRows.isNotEmpty()) item {
+                                    Text("${categoryRows.size} · " + bytes(context, categoryRows.sumOf { it.entry.bytes.coerceAtLeast(0) }),
+                                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                val mediaEntries = categoryRows.map { it.entry }
+                                when {
+                                    categoryRows.isEmpty() && indexing -> Unit
+                                    chosen == Label.Images || chosen == Label.Videos -> mediaGallery(categoryRows, { openFile(it, playlist = mediaEntries) }, { detail = it })
+                                    chosen == Label.Audio -> musicRows(categoryRows, audio, { openFile(it, playlist = mediaEntries) }, { detail = it })
+                                    else -> indexedRows(categoryRows, ::openResult)
+                                }
+                            }
+                        }
                         Panel.Analyzer -> analysis(index, volumes, data, revision, ::openResult)
                         Panel.Duplicates -> {
+                            item { DuplicateShortcut(duplicates?.first, finding, ::openDuplicates) }
                             item {
-                                Button(onClick = { runTask(false) {
-                                    val result = data.duplicates { count -> scope.launch { progress = count } }
-                                    withContext(Dispatchers.Main) { duplicates = result }
-                                } }) { Text(t(Label.FindDuplicates)) }
+                                Button(enabled = !finding && work == null && roots.isNotEmpty(), onClick = {
+                                    if (visibleIndex.isEmpty()) catalogRequest++ else findDuplicates()
+                                }) { Text(t(Label.FindDuplicates)) }
+                                if (finding) {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                                    TextButton(onClick = { duplicateWork?.cancel() }) { Text(t(Label.Cancel)) }
+                                }
+                                if (roots.isEmpty()) AccessStatus(deviceAccess, ::requestAccess)
                             }
                             duplicates?.let { (groups, skipped) ->
-                                item {
-                                    Text(t(Label.Savings) + " · " + bytes(context, groups.sumOf { group -> group.first().entry.bytes * (group.size - 1) }))
-                                    if (skipped > 0) Text(t(Label.Skipped).format(skipped))
-                                }
+                                if (skipped > 0) item { Text(t(Label.Skipped).format(skipped)) }
                                 groups.forEach { group ->
                                     item { Heading("${group.size} × ${bytes(context, group.first().entry.bytes)}") }
                                     indexedRows(group, ::openResult)
                                 }
-                                if (groups.isEmpty()) item { EmptyCard() }
+                                if (groups.isEmpty()) item { EmptyCard(t(Label.NoDuplicates)) }
                             }
                         }
                         Panel.Cleaner -> cleaner(index, ::openResult)
@@ -339,7 +568,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                             item { Button(onClick = ::editRule) { Text(t(Label.AddRule)) } }
                             data.rules().forEachIndexed { i, rule ->
                                 item { ActionCard(rule.category, rule.keyword + " · " + t(Label.Remove)) {
-                                    prompt = Prompt(t(Label.Remove), rule.keyword) { runTask { data.saveRules(data.rules().filterIndexed { index, _ -> index != i }) } }
+                                    prompt = Prompt(t(Label.Remove), rule.keyword) { runTask(reindex = true) { data.saveRules(data.rules().filterIndexed { index, _ -> index != i }) } }
                                 } }
                             }
                         }
@@ -349,13 +578,13 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                             moves.forEach { record ->
                                 item {
                                     ActionCard(record.name, t(Label.Undo)) {
-                                        prompt = Prompt(t(Label.Undo), record.name) { runTask { data.undo(record) } }
+                                        prompt = Prompt(t(Label.Undo), record.name) { runTask(reindex = true) { data.undo(record) } }
                                     }
                                 }
                             }
                         }
                         Panel.Trash -> item {
-                            TrashList(data, revision, onRestore = { record -> runTask { data.restore(record) } },
+                            TrashList(data, revision, onRestore = { record -> runTask(reindex = true) { data.restore(record) } },
                                 onAlternate = { record ->
                                     trashToRestore = record
                                     panel = null
@@ -367,12 +596,21 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                         }
                         null -> when (section) {
                             Section.Home -> {
-                                item { StorageBanner(volumes) }
-                                item { Heading(t(Label.Categories)); CategoryGrid { label ->
-                                    results(t(label), index.filter { row ->
-                                        !row.entry.folder && if (label == Label.Downloads) isDownload(row.path) else row.entry.kind.name == label.name
-                                    }.take(250))
-                                } }
+                                item { DashboardSearch { panel = Panel.Search } }
+                                item { StorageOverview(volumes) { panel = Panel.Analyzer } }
+                                if (!deviceAccess) item { AccessStatus(deviceAccess, ::requestAccess) }
+                                item { Heading(t(Label.Categories)); Spacer(Modifier.height(8.dp)); DashboardCategories(categoryStats, ::openCategory) }
+                                item { DuplicateShortcut(duplicates?.first, finding, ::openDuplicates) }
+                                val latestFiles = visibleIndex.asSequence().filterNot { it.entry.folder }.sortedByDescending { it.entry.modified }.take(8).toList()
+                                if (latestFiles.isNotEmpty()) {
+                                    item { Heading(t(Label.UpdatedFiles)) }
+                                    indexedRows(latestFiles, { row ->
+                                        val entry = row.entry
+                                        if (entry.kind == Kind.Images || entry.kind == Kind.Videos || entry.kind == Kind.Audio)
+                                            openFile(entry, playlist = latestFiles.map { it.entry }.filter { it.kind == entry.kind })
+                                        else openResult(row)
+                                    })
+                                }
                                 item { ActionCard(t(Label.Recommendations), null) { panel = Panel.Organizer } }
                                 item {
                                     Heading(t(Label.Drives))
@@ -446,7 +684,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                                     storage.create(directory, name, mime)
                                                 } }, label = { Text(t(Label.NewFile)) })
                                             }
-                                            AssistChip(onClick = { grid = !grid }, label = { Text(t(if (grid) Label.ListView else Label.Grid)) })
+                                            AssistChip(onClick = { grid = !grid; data.preference("browser-grid", grid.toString(), true) }, label = { Text(t(if (grid) Label.ListView else Label.Grid)) })
                                             AssistChip(onClick = { sort = when (sort) { Label.Name -> Label.Date; Label.Date -> Label.Size; else -> Label.Name } }, label = { Text(t(Label.Sort) + " · " + t(sort)) })
                                             AssistChip(onClick = { editDrive(mapOpenFolder = true) }, label = { Text(t(Label.NewDrive)) })
                                             AssistChip(onClick = { selection = visible.map { it.uri.toString() }.toSet() }, label = { Text(t(Label.SelectAll)) })
@@ -458,7 +696,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                             copy = { move -> transfer = Transfer(batch, move); selection = emptySet(); notice = t(Label.Destination) },
                                             trash = {
                                                 prompt = Prompt(t(Label.ToTrash), batch.size.toString()) {
-                                                    runTask { batch.forEach { data.sendToTrash(it) } }
+                                                    runTask(reindex = true) { batch.forEach { data.sendToTrash(it) } }
                                                     selection = emptySet()
                                                 }
                                             },
@@ -477,7 +715,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                                 Button(onClick = {
                                                     prompt = Prompt(t(if (task.move) Label.Move else Label.Copy),
                                                         task.entries.joinToString(limit = 5) { it.name } + " → " + directory.name) {
-                                                        runTask { task.entries.forEach { data.transfer(it, directory, task.move) } }
+                                                        runTask(reindex = true) { task.entries.forEach { data.transfer(it, directory, task.move) } }
                                                         transfer = null
                                                     }
                                                 }) { Text(t(Label.Paste) + " · " + task.entries.size) }
@@ -490,7 +728,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                             Row {
                                                 Button(onClick = {
                                                     prompt = Prompt(t(Label.Extract), member + " → " + directory.name) {
-                                                        runTask { extractZipMember(context.cacheDir, storage, archive, member, directory) }
+                                                        runTask(reindex = true) { extractZipMember(context.cacheDir, storage, archive, member, directory) }
                                                         zipToExtract = null
                                                     }
                                                 }) { Text(t(Label.Extract)) }
@@ -501,7 +739,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                     trashToRestore?.let { record ->
                                         item {
                                             Row {
-                                                Button(onClick = { runTask { data.restore(record, directory) }; trashToRestore = null }) { Text(t(Label.RestoreHere)) }
+                                                Button(onClick = { runTask(reindex = true) { data.restore(record, directory) }; trashToRestore = null }) { Text(t(Label.RestoreHere)) }
                                                 TextButton(onClick = { trashToRestore = null }) { Text(t(Label.Cancel)) }
                                             }
                                         }
@@ -511,7 +749,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                             val id = entry.uri.toString()
                                             selection = if (id in selection) selection - id else selection + id
                                         } else if (entry.folder) folderPath(tabs[tabIndex].path + entry)
-                                        else openFile(entry)
+                                        else openFile(entry, playlist = visible.filter { !it.folder && it.kind == entry.kind })
                                     }
                                     if (visible.isEmpty()) item { EmptyCard() }
                                     if (grid) {
@@ -537,18 +775,13 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Heading(t(Label.Organizer))
                                             Text(t(Label.AccessHelp), style = MaterialTheme.typography.bodySmall)
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Checkbox(withContent, onCheckedChange = { withContent = it })
-                                                Text(t(Label.DeepScan))
+                                            PreferenceControl(Label.DeepScan, Label.FileLibrary, withContent) {
+                                                withContent = it
+                                                data.preference("deep-scan", it.toString(), true)
                                             }
-                                            Button(enabled = roots.isNotEmpty(), onClick = {
-                                                val selectedRoots = roots
-                                                val deep = withContent
-                                                runTask {
-                                                    val report = data.scan(selectedRoots, deep) { count -> scope.launch { progress = count } }
-                                                    withContext(Dispatchers.Main) { scanStatus = report; duplicates = null }
-                                                }
-                                            }) { Text(t(Label.Scan)) }
+                                            Button(enabled = roots.isNotEmpty() && work == null, onClick = { catalogRequest++ }) {
+                                                Text(t(Label.Scan))
+                                            }
                                             scanStatus?.let {
                                                 Text(t(Label.ScanProgress).format(it.files))
                                                 if (it.inaccessible > 0) Text(t(Label.Skipped).format(it.inaccessible))
@@ -557,49 +790,71 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                                     }
                                 }
                                 listOf(Panel.Analyzer, Panel.Duplicates, Panel.Cleaner, Panel.Organizer).forEach { target ->
-                                    item { ActionCard(t(target.label), null) { panel = target } }
+                                    item { ActionCard(t(target.label), null) { if (target == Panel.Duplicates) openDuplicates() else panel = target } }
                                 }
                             }
                             Section.Menu -> {
-                                listOf(Panel.Access, Panel.Trash, Panel.Operations, Panel.Rules).forEach { target ->
-                                    item { ActionCard(t(target.label), null) { panel = target } }
-                                }
-                                item {
-                                    Heading(t(Label.Language))
+                                item { PreferencesGroup(Label.StorageAccess) {
+                                    AccessStatus(deviceAccess, ::requestAccess)
+                                    TextButton(onClick = { panel = Panel.Access }) { Text(t(Label.Access)) }
+                                } }
+                                item { PreferencesGroup(Label.Appearance) {
+                                    Text(t(Label.Language), fontWeight = FontWeight.SemiBold)
                                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                         listOf("en" to "English", "ps" to "پښتو", "fa" to "دری").forEach { (code, name) ->
                                             FilterChip(lang == code, { lang = code; data.preference("language", code, true) }, label = { Text(name) })
                                         }
                                     }
-                                }
-                                item {
-                                    Heading(t(Label.Theme))
+                                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                                    Text(t(Label.Theme), fontWeight = FontWeight.SemiBold)
                                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                         listOf("system" to Label.System, "light" to Label.Light, "dark" to Label.Dark, "black" to Label.Black).forEach { (id, label) ->
                                             FilterChip(theme == id, { theme = id; data.preference("theme", id, true) }, label = { Text(t(label)) })
                                         }
                                     }
-                                }
-                                item {
-                                    Heading(t(Label.Colors))
+                                    Text(t(Label.Colors), fontWeight = FontWeight.SemiBold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         accents.forEachIndexed { i, color ->
                                             FilterChip(accent == i, { accent = i; data.preference("accent", i.toString(), true) },
                                                 label = { Text((i + 1).toString(), color = if (dark) lightAccents[i] else color) })
                                         }
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(hidden, { hidden = it; data.preference("hidden", it.toString(), true) })
-                                        Text(t(Label.Hidden))
+                                } }
+                                item { PreferencesGroup(Label.FileLibrary) {
+                                    PreferenceControl(Label.Hidden, Label.HiddenHelp, hidden) {
+                                        hidden = it; data.preference("hidden", it.toString(), true)
                                     }
+                                    HorizontalDivider()
+                                    PreferenceControl(Label.Grid, Label.GridHelp, grid) {
+                                        grid = it; data.preference("browser-grid", it.toString(), true)
+                                    }
+                                    HorizontalDivider()
+                                    PreferenceControl(Label.AutoScan, Label.AutoScanHelp, autoScan) {
+                                        autoScan = it; data.preference("auto-scan", it.toString(), true)
+                                        if (it) catalogRequest++
+                                    }
+                                    HorizontalDivider()
+                                    PreferenceControl(Label.AutoDuplicates, Label.AutoDuplicatesHelp, autoDuplicates) {
+                                        autoDuplicates = it; data.preference("auto-duplicates", it.toString(), true)
+                                        if (!it) duplicateWork?.cancel()
+                                        if (it && roots.isNotEmpty() && work == null) {
+                                            if (visibleIndex.isEmpty()) catalogRequest++ else findDuplicates()
+                                        }
+                                    }
+                                    TextButton(enabled = roots.isNotEmpty() && work == null, onClick = { catalogRequest++ }) { Text(t(Label.Scan)) }
+                                } }
+                                listOf(Panel.Trash, Panel.Operations, Panel.Rules).forEach { target ->
+                                    item { ActionCard(t(target.label), null) { panel = target } }
                                 }
-                                item { Heading(t(Label.Privacy)); Text(t(Label.PrivacyText)) }
+                                item { PreferencesGroup(Label.Privacy) { Text(t(Label.PrivacyText)) } }
                             }
                         }
                     }
                 }
             }
+            }
 
+            media?.let { (entry, playlist) -> MediaViewer(playlist, entry) { media = null } }
             detail?.let { row ->
                 val matchingDrive = data.drives().firstOrNull { it.category.isNotBlank() && it.category.equals(row.match.category, true) }
                 val target = matchingDrive?.name ?: row.match.category
@@ -619,7 +874,7 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                             if (mappedFolder != null && row.entry.parent != mappedFolder.uri) add(Label.MoveSuggested to {
                                 detail = null
                                 prompt = Prompt(t(Label.Move), row.entry.name + " → " + mappedFolder.name) {
-                                    runTask { data.transfer(row.entry, mappedFolder, true) }
+                                    runTask(reindex = true) { data.transfer(row.entry, mappedFolder, true) }
                                 }
                             })
                             add(Label.Move to {
@@ -631,13 +886,13 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                             })
                             add(Label.ToTrash to {
                                 detail = null
-                                prompt = Prompt(t(Label.ToTrash), row.entry.name) { runTask { data.sendToTrash(row.entry) } }
+                                prompt = Prompt(t(Label.ToTrash), row.entry.name) { runTask(reindex = true) { data.sendToTrash(row.entry) } }
                             })
                         }
                         if (row.empty) add(Label.DeleteEmpty to {
                             detail = null
                             prompt = Prompt(t(Label.DeleteEmpty), row.path) {
-                                runTask {
+                                runTask(reindex = true) {
                                     if (storage.children(row.entry).isNotEmpty()) throw OperationUnsupported()
                                     storage.delete(row.entry)
                                 }
@@ -664,11 +919,11 @@ private fun SmartFiles(storage: SafStorage, data: LibraryData) {
                         if (entry.parent != null && entry.supports(Column.FLAG_SUPPORTS_DELETE)) {
                             if (!entry.folder) add(Label.ToTrash to {
                                 active = null
-                                prompt = Prompt(t(Label.ToTrash), entry.name) { runTask { data.sendToTrash(entry) } }
+                                prompt = Prompt(t(Label.ToTrash), entry.name) { runTask(reindex = true) { data.sendToTrash(entry) } }
                             })
                             add(Label.Delete to {
                                 active = null
-                                prompt = Prompt(t(Label.Delete), t(Label.DeleteConfirm) + "\n" + entry.name) { runTask { storage.delete(entry) } }
+                                prompt = Prompt(t(Label.Delete), t(Label.DeleteConfirm) + "\n" + entry.name) { runTask(reindex = true) { storage.delete(entry) } }
                             })
                         }
                     })

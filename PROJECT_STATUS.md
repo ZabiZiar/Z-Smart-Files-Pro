@@ -1,5 +1,15 @@
 # Project status
 
+## 0.2.0 · Shared storage and media refresh
+
+- First-launch permission explanation, Android All files access settings, individual folder access fallback, and shared internal/SD roots.
+- Automatic indexing, live category counts, visible recent files, redesigned dashboard and expanded Settings.
+- Photo and video galleries with thumbnails, embedded picture and video viewers, and a local audio queue with a mini player.
+- Exact duplicate detection requested automatically after the scan by default. Results are for review and the app does not remove matches automatically.
+- Real-device Galaxy A13 testing, network transfer, PDF text extraction, and the encrypted private vault remain open.
+
+## Previous baseline
+
 **0.1.0 · Android file manager and offline organization foundation**
 
 The official private repository `ZabiZiar/Z-Smart-Files-Pro` was empty before initialization. The project uses original Kotlin and Compose code, persistable Android SAF grants, SQLite FTS4, and a shaded Material 3 dashboard. The public app name is Z Smart Files Pro.

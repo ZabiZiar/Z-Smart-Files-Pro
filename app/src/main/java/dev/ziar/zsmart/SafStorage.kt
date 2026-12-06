@@ -31,6 +31,19 @@ class IntegrityFailure : IOException()
 class CopyRetained : IOException()
 
 class SafStorage(private val context: Context) {
+    private val shared = SharedStorage(context)
+    fun hasDeviceAccess() = hasSharedAccess(context)
+    fun isDevice(uri: Uri) = shared.owns(uri)
+
+    fun indexIdentity(entry: Entry): String {
+        if (isDevice(entry.uri)) return entry.uri.pathSegments.single()
+        val document = Documents.getDocumentId(entry.uri)
+        if (entry.uri.authority == "com.android.externalstorage.documents") {
+            shared.identifySaf(document)?.let { return it }
+        }
+        return entry.uri.authority + ":" + document
+    }
+
     private val resolver: ContentResolver get() = context.contentResolver
     private val columns = arrayOf(
         Column.COLUMN_DOCUMENT_ID, Column.COLUMN_DISPLAY_NAME, Column.COLUMN_MIME_TYPE,
@@ -48,7 +61,9 @@ class SafStorage(private val context: Context) {
         }
     }
 
-    fun roots(): List<Entry> = resolver.persistedUriPermissions.filter { it.isReadPermission && Documents.isTreeUri(it.uri) }
+    fun roots(): List<Entry> = folderGrants() + shared.roots()
+
+    fun folderGrants(): List<Entry> = resolver.persistedUriPermissions.filter { it.isReadPermission && Documents.isTreeUri(it.uri) }
         .mapNotNull { permission ->
             runCatching {
                 val tree = permission.uri
@@ -64,11 +79,13 @@ class SafStorage(private val context: Context) {
         resolver.releasePersistableUriPermission(root.root, flags)
     }
 
-    fun entry(root: Uri, uri: Uri, parent: Uri?): Entry? = query(root, uri, parent).firstOrNull()
+    fun entry(root: Uri, uri: Uri, parent: Uri?): Entry? =
+        if (isDevice(uri)) shared.entry(root, uri, parent) else query(root, uri, parent).firstOrNull()
 
     fun children(directory: Entry): List<Entry> = children(directory.root, directory.uri)
 
     fun children(root: Uri, directory: Uri): List<Entry> {
+        if (isDevice(directory)) return shared.children(root, directory)
         val uri = Documents.buildChildDocumentsUriUsingTree(root, Documents.getDocumentId(directory))
         return query(root, uri, directory)
     }
@@ -105,7 +122,8 @@ class SafStorage(private val context: Context) {
         val name = checkedName(rawName)
         if (!parent.supports(Column.FLAG_DIR_SUPPORTS_CREATE)) throw OperationUnsupported()
         if (children(parent).any { it.name.equals(name, ignoreCase = true) }) throw NameTaken()
-        return Documents.createDocument(resolver, parent.uri, mime, name) ?: throw IOException()
+        return if (isDevice(parent.uri)) shared.create(parent, name, mime)
+        else Documents.createDocument(resolver, parent.uri, mime, name) ?: throw IOException()
     }
 
     fun rename(entry: Entry, rawName: String): Entry {
@@ -114,14 +132,18 @@ class SafStorage(private val context: Context) {
         val parent = entry.parent ?: throw OperationUnsupported()
         if (!entry.supports(Column.FLAG_SUPPORTS_RENAME)) throw OperationUnsupported()
         if (children(entry.root, parent).any { it.uri != entry.uri && it.name.equals(name, ignoreCase = true) }) throw NameTaken()
+        if (isDevice(entry.uri)) return shared.rename(entry, name)
         val renamed = Documents.renameDocument(resolver, entry.uri, name) ?: throw IOException()
         return entry.copy(uri = renamed, name = name)
     }
 
     fun delete(entry: Entry) {
         if (entry.parent == null || !entry.supports(Column.FLAG_SUPPORTS_DELETE)) throw OperationUnsupported()
-        if (!Documents.deleteDocument(resolver, entry.uri)) throw IOException()
+        if (!removeDocument(entry.uri)) throw IOException()
     }
+
+    private fun removeDocument(uri: Uri) =
+        if (isDevice(uri)) shared.delete(uri) else Documents.deleteDocument(resolver, uri)
 
     suspend fun copy(entry: Entry, destination: Entry, move: Boolean, beforeDelete: (Uri) -> Unit = {}) {
         if (entry.folder || entry.parent == null) throw OperationUnsupported()
@@ -152,14 +174,16 @@ class SafStorage(private val context: Context) {
     fun writeVerified(parent: Entry, name: String, mime: String, source: () -> InputStream, check: () -> Unit): Uri {
         val target = create(parent, name, mime)
         try {
-            val expected = resolver.openOutputStream(target, "w")?.use { output ->
+            val stream = if (isDevice(target)) shared.file(target).outputStream() else resolver.openOutputStream(target, "w")
+            val expected = stream?.use { output ->
                 source().use { input -> digest(input, output, check) }
             } ?: throw IOException()
             val actual = resolver.openInputStream(target)?.use { digest(it, check = check) } ?: throw IOException()
             if (!expected.contentEquals(actual)) throw IntegrityFailure()
+            if (isDevice(target)) shared.notifyMedia(shared.file(target))
             return target
         } catch (failure: Exception) {
-            if (!runCatching { Documents.deleteDocument(resolver, target) }.getOrDefault(false)) {
+            if (!runCatching { removeDocument(target) }.getOrDefault(false)) {
                 throw CopyRetained().apply { initCause(failure) }
             }
             throw failure

@@ -1,6 +1,6 @@
 # File and data safety
 
-Folder access is granted by Android through the system picker. The app has no broad storage or Internet permission. Some providers grant read-only access and Android protects app data, some storage roots and other system locations.
+Android grants broad shared-storage access through a separate system settings screen, or a per-folder grant through its picker. The app does not request Internet access. Direct paths are bounded to mounted shared volumes, excluded from protected Android data and OBB directories, and exposed to recipients through a read-only content provider only when the user shares a file. The file browser honors read-only storage.
 
 Copy and Trash compare SHA-256 digests before source removal. A move also rechecks the source against the destination. A provider can still change files between separate operations and providers have no shared transaction. Treat the original and destination as possible valid copies after an interruption.
 

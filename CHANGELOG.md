@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Android All files access onboarding, shared-storage browsing, mounted SD card detection, and retained folder grants.
+- Automatic local catalog and exact SHA-256 duplicate review with controls in Settings.
+- Original dashboard, category icons, file counts and size distribution, recent files, and deeper appearance and library settings.
+- Image and video grids with thumbnails and in-app viewers. Local audio queue with play/pause, seek, previous/next and compact controls.
+
 ## 0.1.0
 
 - Initial Android application, navigation, storage dashboard, SAF browser and file operations.

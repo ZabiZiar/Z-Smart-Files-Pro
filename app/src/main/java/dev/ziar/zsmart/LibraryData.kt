@@ -78,7 +78,8 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
     }
     private fun put(key: String, records: List<JSONObject>) = preference(key, JSONArray(records).toString(), true)
 
-    private fun id(entry: Entry): String = entry.uri.authority + ":" + DocumentsContract.getDocumentId(entry.uri)
+    private fun id(entry: Entry): String = if (storage.isDevice(entry.uri)) entry.uri.toString()
+        else entry.uri.authority + ":" + DocumentsContract.getDocumentId(entry.uri)
     fun correct(entry: Entry, category: String) {
         val db = writableDatabase
         db.beginTransaction()
@@ -112,7 +113,7 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
                 job.ensureActive()
                 val (item, path) = pending.removeLast()
                 val documentId = id(item)
-                if (!visited.add(documentId)) continue
+                if (!visited.add(storage.indexIdentity(item))) continue
                 val children = if (item.folder) try {
                     storage.children(item)
                 } catch (_: IOException) {
@@ -180,7 +181,9 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
         getString(9), Match(getString(10), getInt(11), getString(12)), getInt(13) == 1
     )
 
-    fun search(query: String, filter: SearchFilter = SearchFilter(), latest: Boolean = false, limit: Int = 250): List<Indexed> {
+    fun search(query: String, filter: SearchFilter = SearchFilter(), latest: Boolean = false, limit: Int = 250,
+        allowedRoots: List<String>? = null, showHidden: Boolean = true): List<Indexed> {
+        if (allowedRoots?.isEmpty() == true) return emptyList()
         val terms = Regex("[\\p{L}\\p{N}]+").findAll(Organizer.normalize(query)).take(8).map { it.value }.toList()
         if (query.isNotBlank() && terms.isEmpty()) return emptyList()
         val args = mutableListOf<String>()
@@ -195,6 +198,11 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
         if (filter.minimumBytes > 0) where("size>=?", filter.minimumBytes.toString())
         if (filter.root.isNotBlank()) where("root=?", filter.root)
         if (filter.after > 0) where("modified>=?", filter.after.toString())
+        if (allowedRoots != null) {
+            restrictions.add("root IN (${allowedRoots.joinToString(",") { "?" }})")
+            args.addAll(allowedRoots)
+        }
+        if (!showHidden) restrictions.add("path NOT LIKE '.%' AND path NOT LIKE '%/.%'")
         val selection = if (restrictions.isEmpty()) "" else restrictions.joinToString(" AND ", "WHERE ")
         val order = if (latest) "modified DESC" else "name COLLATE NOCASE"
         return readableDatabase.rawQuery("SELECT * FROM files $selection ORDER BY $order LIMIT ?", (args + limit.toString()).toTypedArray())
@@ -207,7 +215,7 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
     fun history(): List<Pair<Long, Long>> = readableDatabase.rawQuery("SELECT date,bytes FROM history ORDER BY date DESC LIMIT 7", null)
         .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getLong(1)) } }
 
-    suspend fun duplicates(progress: (Int) -> Unit): Pair<List<List<Indexed>>, Int> {
+    suspend fun duplicates(allowedRoots: List<String>, progress: (Int) -> Unit): Pair<List<List<Indexed>>, Int> {
         val job = currentCoroutineContext()
         var skipped = 0
         var examined = 0
@@ -224,7 +232,8 @@ class LibraryData(context: Context, private val storage: SafStorage) : SQLiteOpe
                 null
             }
         }
-        val groups = all().filter { !it.entry.folder && it.entry.bytes >= 0 }.groupBy { it.entry.bytes }
+        val groups = search("", limit = -1, allowedRoots = allowedRoots)
+            .filter { !it.entry.folder && it.entry.bytes > 0 }.groupBy { it.entry.bytes }
         val duplicates = buildList {
             groups.values.filter { it.size > 1 }.forEach { group ->
                 job.ensureActive()

@@ -7,6 +7,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmartCoreTest {
+    @Test fun sharedCatalogExcludesRestrictedFoldersAndPathsOutsideItsVolume() {
+        val root = "/storage/emulated/0"
+        assertTrue(allowedSharedPath(root, "$root/DCIM/Camera/IMG.jpg"))
+        assertTrue(allowedSharedPath(root, "$root/Android/media/voice.opus"))
+        assertTrue(allowedSharedPath(root, "$root/Download/.notes"))
+        assertFalse(allowedSharedPath(root, "$root/Android/DATA/example/private.mp3"))
+        assertFalse(allowedSharedPath(root, "$root/Android/obb/example"))
+        assertFalse(allowedSharedPath(root, "$root/Documents/../DCIM/photo.jpg"))
+        assertFalse(allowedSharedPath(root, "/storage/emulated/01/DCIM/photo.jpg"))
+    }
+
+    @Test fun hiddenCatalogEntriesAreDetectedInAnyPathSegment() {
+        assertTrue(hiddenCatalogPath("Internal storage/Pictures/.thumbs/a.jpg"))
+        assertTrue(hiddenCatalogPath("SD card/Download/.hidden.pdf"))
+        assertFalse(hiddenCatalogPath("SD card/Download/lecture.1.pdf"))
+    }
+
     @Test fun distinguishesCertificationsAndFilenameFromFolder() {
         val result = Organizer.classify("CCNP-ENCOR.pdf", "University/CCNA", "application/pdf", "", emptyList())
         assertEquals("CCNP", result.category)
